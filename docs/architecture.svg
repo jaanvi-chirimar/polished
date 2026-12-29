@@ -125,9 +125,9 @@
   <text x="637" y="654" class="t">portfolio photos</text>
   <text x="637" y="670" class="t">portfolios/{uid}/…</text>
   <rect x="740" y="606" width="144" height="96" rx="10" class="box"/>
-  <text x="812" y="634" class="h">Google Calendar</text>
-  <text x="812" y="654" class="t">event added when a</text>
-  <text x="812" y="670" class="t">booking is confirmed</text>
+  <text x="812" y="634" class="h">Phone calendar</text>
+  <text x="812" y="654" class="t">opened from the</text>
+  <text x="812" y="670" class="t">"Add to calendar"</text>
 
   <!-- 5. Appointment status -->
   <text x="16" y="738" class="section">5 · APPOINTMENT STATUS</text>
@@ -141,6 +141,6 @@
   <text x="480" y="759" class="t">date passes</text>
   <rect x="556" y="750" width="230" height="34" rx="17" fill="#F3EEEC" stroke="#BBAAA6" stroke-width="1.5"/>
   <text x="671" y="772" class="pill" fill="#5E4F4C">past · customer can review</text>
-  <text x="346" y="801" class="t">calendar events added</text>
+  <text x="346" y="801" class="t">"Add to calendar" button shows</text>
   <text x="16" y="834" class="note">Tech declines → status "declined" (hidden from upcoming lists)</text>
 </svg>

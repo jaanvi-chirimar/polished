@@ -1,4 +1,5 @@
 import { db } from '@/firebase/config';
+import type { NailTechProfile, PricingTierKey } from '@/contexts/AuthContext';
 import { getUserName } from '@/lib/utils';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 
@@ -11,6 +12,12 @@ export type Appointment = {
   dateTime: Date;
   status: AppointmentStatus;
   appointmentType?: string;
+  /** The tier the client picked. Older bookings have the key but no saved name or price. */
+  pricingTier?: PricingTierKey;
+  tierName?: string;
+  tierPrice?: number;
+  addOns?: string[];
+  removalPrice?: number;
   note?: string;
   altTimeRequest?: string;
   clientCalendarEventId?: string;
@@ -49,6 +56,11 @@ export function subscribeToAppointments(
               dateTime: data.dateTime.toDate(),
               status: data.status || 'pending',
               appointmentType: data.appointmentType,
+              pricingTier: data.pricingTier,
+              tierName: data.tierName,
+              tierPrice: data.tierPrice,
+              addOns: data.addOns,
+              removalPrice: data.removalPrice,
               note: data.note,
               altTimeRequest: data.altTimeRequest,
               clientCalendarEventId: data.clientCalendarEventId,
@@ -65,6 +77,21 @@ export function subscribeToAppointments(
       onError?.(error);
     }
   );
+}
+
+const withPrice = (label: string, price?: number) => (price ? `${label} ($${price})` : label);
+
+/**
+ * What the client picked, e.g. "Minimal ($40) · Gel removal ($15)". Empty string if nothing was picked.
+ * Pass the tech's own profile to fill in tier names on older bookings.
+ */
+export function describeSelections(appt: Appointment, techProfile?: NailTechProfile): string {
+  const tier = appt.pricingTier ? techProfile?.pricingTiers?.[appt.pricingTier] : undefined;
+  const tierName = appt.tierName || tier?.name || (appt.pricingTier ? `Tier ${appt.pricingTier.slice(-1)}` : '');
+  const parts: string[] = [];
+  if (tierName) parts.push(withPrice(tierName, appt.tierPrice ?? tier?.price));
+  if (appt.addOns?.includes('removal')) parts.push(withPrice('Gel removal', appt.removalPrice));
+  return parts.join(' · ');
 }
 
 export const byDateAsc = (a: Appointment, b: Appointment) => a.dateTime.getTime() - b.dateTime.getTime();

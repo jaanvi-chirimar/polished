@@ -185,10 +185,12 @@ export default function TechProfile() {
             ))}
           </View>
 
-          <View style={styles.buttons}>
-            <Button icon="calendar-outline" title="Book" onPress={handleBookPress} style={{ flex: 1 }} />
-            <Button variant="outline" icon="chatbubble-outline" title="Message" onPress={handleMessagePress} disabled={!user?.uid} style={{ flex: 1 }} />
-          </View>
+          {!isOwnProfile && (
+            <View style={styles.buttons}>
+              <Button icon="calendar-outline" title="Book" onPress={handleBookPress} style={{ flex: 1 }} />
+              <Button variant="outline" icon="chatbubble-outline" title="Message" onPress={handleMessagePress} disabled={!user?.uid} style={{ flex: 1 }} />
+            </View>
+          )}
         </ScrollView>
       )}
     </View>

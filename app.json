@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "polished",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "infoPlist": {
         "CFBundleURLTypes": [
@@ -17,9 +17,10 @@
           }
         ]
       },
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.jaanvi.polish",
-      "googleServicesFile": "./GoogleService-Info.plist"
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "appleTeamId": "KH52NGQ2KA"
     },
     "android": {
       "package": "com.jaanvi.polish",
@@ -41,12 +42,29 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "imageWidth": 140,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
+          "backgroundColor": "#FAF9F7"
+        }
+      ],
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Polished uses your calendar to add your nail appointments.",
+          "writeOnlyCalendarPermission": "Polished adds your nail appointments to your calendar.",
+          "writeOnlyAccess": true,
+          "remindersPermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Polished uses the photos you choose to show your nail work on your profile.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

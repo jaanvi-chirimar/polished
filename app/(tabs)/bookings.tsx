@@ -2,12 +2,13 @@ import { Button, CenterMessage, Stars, ui } from "@/components/ui";
 import { Polished } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
-import { Appointment, byDateAsc, byDateDesc, subscribeToAppointments } from "@/lib/appointments";
-import { createCalendarEvent, getValidAccessToken } from "@/lib/googleCalendar";
+import { Appointment, byDateAsc, byDateDesc, describeSelections, subscribeToAppointments } from "@/lib/appointments";
+import { addAppointmentToCalendar } from "@/lib/calendar";
+import { formatDay, ithacaDay, mondayOf } from "@/lib/time";
 import { buildFullName, formatDateTime, getThreadId } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { addDoc, collection, doc, onSnapshot, query, Timestamp, updateDoc, where } from "firebase/firestore";
+import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Modal, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -35,18 +36,39 @@ export default function BookingsScreen() {
 
   const myName = buildFullName(userProfile?.firstName, userProfile?.lastName, "");
 
-  async function handleAccept(appt: Appointment) {
-    await updateDoc(doc(db, "appointments", appt.id), { status: "confirmed" });
-    // Add it to the tech's own calendar. The client's event is added from their own app (see below).
-    const token = await getValidAccessToken(user!.uid);
-    if (token) {
-      const eventId = await createCalendarEvent(token, appt, myName || "Nail Tech", appt.otherName);
-      if (eventId) updateDoc(doc(db, "appointments", appt.id), { techCalendarEventId: eventId });
+  /** Accepts or declines a request. */
+  async function respond(appt: Appointment, status: "confirmed" | "declined") {
+    try {
+      await updateDoc(doc(db, "appointments", appt.id), { status });
+    } catch (error) {
+      console.error("Respond to request error:", error);
+      Alert.alert("Couldn’t update the request", "Please check your connection and try again.");
     }
   }
 
-  async function handleDecline(appointmentId: string) {
-    await updateDoc(doc(db, "appointments", appointmentId), { status: "declined" });
+  /** Accepts a request, checking first if it goes over the tech's own weekly limit. */
+  function accept(appt: Appointment) {
+    const limit = userProfile?.nailTechProfile?.maxAppointmentsPerWeek ?? 0; // 0 = unlimited
+    const week = mondayOf(ithacaDay(appt.dateTime));
+    const accepted = techAppts.filter((a) => a.status === "confirmed" && mondayOf(ithacaDay(a.dateTime)) === week).length;
+    if (limit === 0 || accepted < limit) return respond(appt, "confirmed");
+    Alert.alert("Weekly limit reached", `You’ve already accepted ${accepted} for the week of ${formatDay(week)}. Your limit is ${limit}.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Accept anyway", onPress: () => respond(appt, "confirmed") },
+    ]);
+  }
+
+  /** Opens the phone's new-event screen. Once saved, the button shows "In your calendar". */
+  async function handleAddToCalendar(appt: Appointment, asTech: boolean) {
+    const techName = asTech ? myName || "Nail Tech" : appt.otherName;
+    const clientName = asTech ? appt.otherName : myName || "Client";
+    const added = await addAppointmentToCalendar(appt, techName, clientName);
+    if (added) {
+      const field = asTech ? "techCalendarEventId" : "clientCalendarEventId";
+      updateDoc(doc(db, "appointments", appt.id), { [field]: "added" }).catch((error) =>
+        console.error("Save calendar status error:", error)
+      );
+    }
   }
 
   function handleMessage(clientId: string) {
@@ -58,13 +80,14 @@ export default function BookingsScreen() {
     if (!reviewModal || !user?.uid) return;
     setReviewSubmitting(true);
     try {
-      await addDoc(collection(db, "reviews"), {
+      // Using the booking's ID means each booking can only be reviewed once.
+      await setDoc(doc(db, "reviews", reviewModal.appointmentId), {
         techId: reviewModal.techId,
         clientId: user.uid,
         appointmentId: reviewModal.appointmentId,
         rating: reviewRating,
         comment: reviewComment.trim(),
-        createdAt: Timestamp.now(),
+        createdAt: serverTimestamp(),
       });
       setReviewModal(null);
     } catch {
@@ -104,26 +127,10 @@ export default function BookingsScreen() {
     return {
       clientUpcoming: clientAppts.filter((a) => a.dateTime >= now && a.status !== "declined").sort(byDateAsc),
       clientPast: clientAppts.filter((a) => a.dateTime < now).sort(byDateDesc),
-      techRequests: techAppts.filter((a) => a.status === "pending").sort(byDateAsc),
+      techRequests: techAppts.filter((a) => a.dateTime >= now && a.status === "pending").sort(byDateAsc),
       techUpcoming: techAppts.filter((a) => a.dateTime >= now && a.status === "confirmed").sort(byDateAsc),
     };
   }, [clientAppts, techAppts]);
-
-  // Each person can only write to their own Google Calendar, so the client's app
-  // adds confirmed appointments to the client's calendar.
-  useEffect(() => {
-    if (!user?.uid || !isClient) return;
-    const needsEvent = clientUpcoming.filter((a) => a.status === "confirmed" && !a.clientCalendarEventId);
-    if (needsEvent.length === 0) return;
-    (async () => {
-      const token = await getValidAccessToken(user.uid);
-      if (!token) return;
-      for (const appt of needsEvent) {
-        const eventId = await createCalendarEvent(token, appt, appt.otherName, myName || "Client");
-        if (eventId) updateDoc(doc(db, "appointments", appt.id), { clientCalendarEventId: eventId });
-      }
-    })();
-  }, [clientUpcoming, user?.uid, isClient, myName]);
 
   if (!user) return null;
 
@@ -169,14 +176,19 @@ export default function BookingsScreen() {
           renderSectionHeader={({ section }) => <Text style={[ui.subtitle, styles.sectionTitle]}>{section.title}</Text>}
           renderItem={({ item, section }) => {
             const isRequest = section.type === "tech" && item.status === "pending";
-            const canReview = section.isPast && item.status !== "declined";
+            const canReview = section.isPast && item.status === "confirmed";
+            const status = section.isPast && item.status === "pending" ? "expired" : item.status;
+            const selections = describeSelections(item, section.type === "tech" ? userProfile?.nailTechProfile : undefined);
             const rating = reviewedMap.get(item.id);
+            const asTech = section.type === "tech";
+            const canAddToCalendar = !section.isPast && item.status === "confirmed";
+            const inCalendar = !!(asTech ? item.techCalendarEventId : item.clientCalendarEventId);
             return (
               <View style={[ui.card, styles.card, isRequest && styles.cardPending]}>
                 <View style={ui.row}>
                   <Text style={[ui.subtitle, { flex: 1 }]}>{item.otherName}</Text>
                   {!isRequest && (
-                    <Text style={[styles.badge, item.status === "confirmed" && styles.badgeConfirmed]}>{item.status}</Text>
+                    <Text style={[styles.badge, item.status === "confirmed" && styles.badgeConfirmed]}>{status}</Text>
                   )}
                 </View>
                 <View style={[ui.row, { gap: 4 }]}>
@@ -184,6 +196,7 @@ export default function BookingsScreen() {
                   <Text style={ui.body}>{formatDateTime(item.dateTime)}</Text>
                 </View>
                 {item.appointmentType ? <Text style={[ui.caption, { fontWeight: "600" }]}>{item.appointmentType}</Text> : null}
+                {selections ? <Text style={ui.caption}>{selections}</Text> : null}
                 {item.note ? <Text style={[ui.muted, styles.note]} numberOfLines={2}>“{item.note}”</Text> : null}
 
                 {canReview && (
@@ -206,6 +219,25 @@ export default function BookingsScreen() {
                   </View>
                 )}
 
+                {canAddToCalendar && (
+                  <View style={styles.actions}>
+                    {inCalendar ? (
+                      <View style={[ui.row, { gap: 4 }]}>
+                        <Ionicons name="checkmark-circle" size={16} color={Polished.colors.success} />
+                        <Text style={[ui.caption, { color: Polished.colors.success, fontWeight: "600" }]}>In your calendar</Text>
+                      </View>
+                    ) : (
+                      <Button
+                        small
+                        variant="outline"
+                        icon="calendar-outline"
+                        title="Add to calendar"
+                        onPress={() => handleAddToCalendar(item, asTech)}
+                      />
+                    )}
+                  </View>
+                )}
+
                 {isRequest && item.altTimeRequest ? (
                   <View style={[ui.row, styles.note]}>
                     <Ionicons name="time-outline" size={13} color={Polished.colors.primary} />
@@ -215,9 +247,9 @@ export default function BookingsScreen() {
 
                 {isRequest && (
                   <View style={styles.actions}>
-                    <Button small title="Accept" onPress={() => handleAccept(item)} style={{ flex: 1 }} />
+                    <Button small title="Accept" onPress={() => accept(item)} style={{ flex: 1 }} />
                     <Button small variant="outline" icon="chatbubble-outline" title="Message" onPress={() => handleMessage(item.clientId)} style={{ flex: 1 }} />
-                    <Button small variant="dangerOutline" title="Decline" onPress={() => handleDecline(item.id)} style={{ flex: 1 }} />
+                    <Button small variant="dangerOutline" title="Decline" onPress={() => respond(item, "declined")} style={{ flex: 1 }} />
                   </View>
                 )}
               </View>
@@ -240,6 +272,7 @@ export default function BookingsScreen() {
               value={reviewComment}
               onChangeText={setReviewComment}
               multiline
+              maxLength={1000}
             />
             <View style={styles.actions}>
               <Button variant="secondary" title="Cancel" onPress={() => setReviewModal(null)} style={{ flex: 1 }} />

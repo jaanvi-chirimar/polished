@@ -1,4 +1,5 @@
 import { db } from '@/firebase/config';
+import { isOutsideIthacaTime, TIME_ZONE } from '@/lib/time';
 import { doc, getDoc } from 'firebase/firestore';
 
 /** Build a display name from first/last, with a fallback */
@@ -24,13 +25,14 @@ export async function getUserName(uid: string, fallback = 'Unknown'): Promise<st
   return buildFullName(data?.firstName, data?.lastName, fallback);
 }
 
-/** Format a Date as "Mon, Jan 5 at 2:30 PM" */
+/** "Mon, Jan 5 at 2:30 PM" in Ithaca time. Adds "ET" if the phone is in another time zone. */
 export function formatDateTime(dt: Date): string {
   return `${dt.toLocaleDateString(undefined, {
+    timeZone: TIME_ZONE,
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-  })} at ${dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  })} at ${dt.toLocaleTimeString([], { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' })}${isOutsideIthacaTime(dt) ? ' ET' : ''}`;
 }
 
 /** Chat thread ID for two users: their uids sorted and joined, so both always get the same thread. */

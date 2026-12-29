@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
 import { byDateAsc, subscribeToAppointments } from "@/lib/appointments";
 import { Tech, toTech } from "@/lib/techs";
-import { dayName } from "@/lib/time";
+import { Day, ithacaDay, slotsOn } from "@/lib/time";
 import { formatDateTime } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
@@ -27,7 +27,7 @@ type TechStatus = {
 const SERVICE_OPTIONS = ["All", ...NAIL_TECH_TOOLS.slice(0, 5), ...NAIL_TECH_DESIGNS.slice(0, 4)];
 const STYLE_OPTIONS = NAIL_TECH_DESIGNS.slice(0, 6);
 
-const isAvailableOn = (tech: Tech, day: string) => !!tech.profile.availabilities?.schedule?.[day]?.length;
+const isAvailableOn = (tech: Tech, day: Day) => slotsOn(day, tech.profile.availabilities?.schedule).length > 0;
 const goToBookings = () => router.push("/(tabs)/bookings");
 const goToProfile = () => router.push("/(tabs)/profile");
 
@@ -50,7 +50,7 @@ export default function HomeScreen() {
       const upcoming = appts.filter((a) => a.dateTime >= now && a.status === "confirmed").sort(byDateAsc);
       setStatus({
         next: upcoming[0] ? { clientName: upcoming[0].otherName, dateTime: upcoming[0].dateTime } : null,
-        pendingCount: appts.filter((a) => a.status === "pending").length,
+        pendingCount: appts.filter((a) => a.dateTime >= now && a.status === "pending").length,
         confirmedCount: upcoming.length,
       });
     });
@@ -58,7 +58,7 @@ export default function HomeScreen() {
 
   // Customers see every tech, filtered on the phone below
   useEffect(() => {
-    if (!user || !isCustomer) return setLoading(false);
+    if (!user || !isCustomer) return;
     return onSnapshot(
       query(collection(db, "users"), where("roles", "array-contains", "nailTech")),
       (snapshot) => {
@@ -72,7 +72,7 @@ export default function HomeScreen() {
     );
   }, [user, isCustomer]);
 
-  const today = dayName(new Date());
+  const today = ithacaDay();
   const filteredTechs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return techs.filter((t) => {
@@ -124,7 +124,7 @@ export default function HomeScreen() {
     );
   }
 
-  if (loading) return <CenterMessage loading title="Loading nail techs..." />;
+  if (isCustomer && loading) return <CenterMessage loading title="Loading nail techs..." />;
   if (techs.length === 0) return <CenterMessage icon="sparkles-outline" title="No nail techs yet" subtitle="Check back soon!" />;
 
   const hasFilters = !!location || service !== "All" || availableToday;

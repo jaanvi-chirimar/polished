@@ -2,7 +2,6 @@ import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui';
 import { auth, db } from '@/firebase/config';
-import { storeGoogleTokens } from '@/lib/googleCalendar';
 import type { TokenResponse } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
@@ -16,7 +15,7 @@ WebBrowser.maybeCompleteAuthSession();
 /** Non-Cornell accounts allowed in for testing. */
 const DEMO_EMAILS = ['polish.app12@gmail.com'];
 
-/** Signs in to Firebase with the Google tokens, checks for a Cornell email, and saves calendar tokens. */
+/** Signs in to Firebase with the Google tokens and checks for a Cornell email. */
 async function completeSignIn(
   authentication: TokenResponse,
   saveProfile: ReturnType<typeof useAuth>['saveProfile']
@@ -36,13 +35,6 @@ async function completeSignIn(
     if (!existing.exists()) {
       await saveProfile({ uid: user.uid, email: user.email, roles: [], profileCompleted: false });
     }
-
-    await storeGoogleTokens(user.uid, {
-      accessToken: authentication.accessToken,
-      // Google doesn't always send a refresh token on iOS.
-      refreshToken: authentication.refreshToken ?? '',
-      expiresAt: Date.now() + (authentication.expiresIn ?? 3600) * 1000,
-    });
   } catch (error: any) {
     console.error('Google auth error:', error);
     Alert.alert('Sign in failed', error.message || 'Please try again.');
@@ -50,24 +42,27 @@ async function completeSignIn(
 }
 
 /**
- * Cornell Google sign-in. Calendar access is requested here too.
+ * Cornell Google sign-in (name and email only).
  * Where to go next is decided by the auth guard in _layout.tsx:
  * new users go to /setup (which asks for their role), returning users to the tabs.
  */
 export default function AuthScreen() {
   const { saveProfile } = useAuth();
-  const [loading, setLoading] = useState(false);
 
   const [googleRequest, googleResponse, googlePromptAsync] = Google.useAuthRequest({
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
-    scopes: ['profile', 'email', 'openid', 'https://www.googleapis.com/auth/calendar.events'],
+    scopes: ['profile', 'email', 'openid'],
   });
 
+  // Show the spinner from Google's reply until sign-in with that reply has finished.
+  const [finishedResponse, setFinishedResponse] = useState<typeof googleResponse>(null);
+  const authentication = googleResponse?.type === 'success' ? googleResponse.authentication : null;
+  const loading = !!authentication?.accessToken && finishedResponse !== googleResponse;
+
   useEffect(() => {
-    if (googleResponse?.type !== 'success' || !googleResponse.authentication?.accessToken) return;
-    setLoading(true);
-    completeSignIn(googleResponse.authentication, saveProfile).finally(() => setLoading(false));
-  }, [googleResponse, saveProfile]);
+    if (!authentication?.accessToken) return;
+    completeSignIn(authentication, saveProfile).finally(() => setFinishedResponse(googleResponse));
+  }, [googleResponse, authentication, saveProfile]);
 
   return (
     <View style={styles.container}>

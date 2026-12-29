@@ -1,5 +1,5 @@
 import { Polished } from '@/constants/theme';
-import { DAYS_OF_WEEK, Schedule, TimeBlock, dateAtTime, formatTime, fromMinutes, hhmmFromDate, toMinutes } from '@/lib/time';
+import { APPOINTMENT_MINUTES, DAYS_OF_WEEK, Schedule, TimeBlock, dateAtTime, formatTime, fromMinutes, hhmmFromDate, toMinutes } from '@/lib/time';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useState } from 'react';
@@ -32,10 +32,10 @@ export default function ScheduleEditor({
       Alert.alert('Invalid time', 'End time must be after start time.');
       return;
     }
-    // Moving the start past the end pushes the end to an hour later.
+    // Moving the start past the end pushes the end to one appointment later.
     const updated =
       field === 'start' && toMinutes(time) >= toMinutes(block.end)
-        ? { start: time, end: fromMinutes(Math.min(toMinutes(time) + 60, 23 * 60 + 59)) }
+        ? { start: time, end: fromMinutes(Math.min(toMinutes(time) + APPOINTMENT_MINUTES, 23 * 60 + 59)) }
         : { ...block, [field]: time };
     setDay(day, schedule[day].map((b, i) => (i === index ? updated : b)));
   };
@@ -97,6 +97,9 @@ export default function ScheduleEditor({
                         <Ionicons name="close" size={16} color={Polished.colors.textMuted} />
                       </TouchableOpacity>
                     </View>
+                    {toMinutes(block.end) - toMinutes(block.start) < APPOINTMENT_MINUTES && (
+                      <Text style={styles.tooShort}>Too short to book. Appointments need {APPOINTMENT_MINUTES} minutes.</Text>
+                    )}
                     {isEditing && Platform.OS !== 'web' && (
                       <DateTimePicker
                         value={dateAtTime(block[editing.field])}
@@ -161,6 +164,7 @@ const styles = StyleSheet.create({
   dayCircleActive: { backgroundColor: Polished.colors.primary, borderColor: Polished.colors.primary },
   dayCircleText: { ...Polished.typography.caption, fontWeight: '700', color: Polished.colors.textMuted },
   dayCircleTextActive: { color: '#fff' },
+  tooShort: { ...Polished.typography.caption, color: Polished.colors.error, marginBottom: 4 },
   blockRow: { flexDirection: 'row', alignItems: 'center', gap: Polished.spacing.sm, marginBottom: 4 },
   timeButton: {
     paddingHorizontal: Polished.spacing.md,

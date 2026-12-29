@@ -33,7 +33,7 @@ export async function pickAndUploadPhotos(uid: string): Promise<string[]> {
     return await Promise.all(
       result.assets.map(async (asset) => {
         const photoRef = ref(storage, `portfolios/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
-        await uploadBytes(photoRef, await readBlob(asset.uri));
+        await uploadBytes(photoRef, await readBlob(asset.uri), { contentType: asset.mimeType ?? 'image/jpeg' });
         return getDownloadURL(photoRef);
       })
     );

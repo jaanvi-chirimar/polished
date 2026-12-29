@@ -4,36 +4,20 @@ import { Polished } from "@/constants/theme";
 import { PricingTierKey, useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
 import { enabledTiers, fetchTech, Tech, usesPricingTiers } from "@/lib/techs";
-import { dateAtTime, dayName, formatTime, generateSlots } from "@/lib/time";
+import { addDays, Day, dayName, formatDay, formatTime, isOutsideIthacaTime, ithacaDay, ithacaTime, slotsOn } from "@/lib/time";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { addDoc, collection, getDocs, query, Timestamp, where } from "firebase/firestore";
+import { addDoc, collection, Timestamp } from "firebase/firestore";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Keyboard, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const DAYS_AHEAD = 21;
 
-/** Today plus the next `count - 1` days, at midnight. */
-function getUpcomingDates(count: number): Date[] {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
-    return d;
-  });
-}
-
-/** Monday 00:00 → Sunday 23:59 of the week containing `date`. */
-function weekRange(date: Date): [Date, Date] {
-  const start = new Date(date);
-  start.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-  return [start, end];
+/** Today plus the next `count - 1` days. */
+function getUpcomingDates(count: number): Day[] {
+  const today = ithacaDay();
+  return Array.from({ length: count }, (_, i) => addDays(today, i));
 }
 
 export default function BookScreen() {
@@ -50,7 +34,7 @@ export default function BookScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [appointmentType, setAppointmentType] = useState("");
   const [selectedTierKey, setSelectedTierKey] = useState<PricingTierKey | "">("");
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Day | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
 
   const upcomingDates = useMemo(() => getUpcomingDates(DAYS_AHEAD), []);
@@ -64,7 +48,6 @@ export default function BookScreen() {
     return () => { mounted = false; };
   }, [id]);
 
-  const techName = tech?.name ?? name ?? "this tech";
   const profile = tech?.profile;
   const techSchedule = useMemo(() => profile?.availabilities?.schedule ?? {}, [profile]);
   const techTools = profile?.tools ?? [];
@@ -73,18 +56,13 @@ export default function BookScreen() {
   const techPricingTiers = enabledTiers(profile);
   const techPricingDescription = profile?.pricingDescription ?? "";
   const techRemovalAddOn = profile?.removalAddOn?.enabled ? profile.removalAddOn : null;
-  const techMaxPerWeek = profile?.maxAppointmentsPerWeek ?? 0;
   const techReschedulePolicy = profile?.policies?.reschedule;
   const techLatePolicy = profile?.policies?.late;
 
-  const availableSlots = useMemo(() => {
-    if (!selectedDate) return [];
-    // Skip slots that have already started today.
-    const now = new Date();
-    return generateSlots(techSchedule[dayName(selectedDate)] ?? []).filter(
-      (slot) => dateAtTime(slot, selectedDate) > now
-    );
-  }, [selectedDate, techSchedule]);
+  const availableSlots = useMemo(
+    () => (selectedDate ? slotsOn(selectedDate, techSchedule) : []),
+    [selectedDate, techSchedule]
+  );
 
   async function handleConfirm() {
     if (!id) { Alert.alert("Error", "No nail tech selected."); return; }
@@ -92,31 +70,14 @@ export default function BookScreen() {
     if (!selectedDate || !selectedSlot) { Alert.alert("Select time", "Please choose a date and time slot."); return; }
     if (!user?.uid) { Alert.alert("Sign in required", "Please sign in to book."); return; }
 
-    const dateTime = dateAtTime(selectedSlot, selectedDate);
+    if (user.uid === id) { Alert.alert("That’s you!", "You can’t book an appointment with yourself."); return; }
+
+    const dateTime = ithacaTime(selectedDate, selectedSlot);
+    if (dateTime <= new Date()) { Alert.alert("Time has passed", "Please choose a later time."); return; }
+    const tier = techPricingTiers.find((t) => t.key === selectedTierKey)?.tier;
 
     try {
       setSubmitting(true);
-
-      // Weekly limit: count the tech's active bookings in the week being booked.
-      if (techMaxPerWeek > 0) {
-        const [startOfWeek, endOfWeek] = weekRange(dateTime);
-        const snap = await getDocs(
-          query(
-            collection(db, "appointments"),
-            where("techId", "==", id),
-            where("dateTime", ">=", Timestamp.fromDate(startOfWeek)),
-            where("dateTime", "<=", Timestamp.fromDate(endOfWeek))
-          )
-        );
-        const activeCount = snap.docs.filter((d) => d.data().status !== "declined").length;
-        if (activeCount >= techMaxPerWeek) {
-          Alert.alert(
-            "Fully booked that week",
-            `${techName} is fully booked for the week of ${startOfWeek.toLocaleDateString(undefined, { month: "short", day: "numeric" })}. Try another week.`
-          );
-          return;
-        }
-      }
 
       await addDoc(collection(db, "appointments"), {
         techId: id,
@@ -125,7 +86,8 @@ export default function BookScreen() {
         note: note.trim(),
         status: "pending",
         appointmentType,
-        ...(selectedTierKey ? { pricingTier: selectedTierKey } : {}),
+        // The name and price are saved too, so later edits to the tier don't change this booking.
+        ...(tier ? { pricingTier: selectedTierKey, tierName: tier.name, tierPrice: tier.price } : {}),
         ...(altTimeRequest.trim() ? { altTimeRequest: altTimeRequest.trim() } : {}),
         ...(addRemoval && techRemovalAddOn ? { addOns: ["removal"], removalPrice: techRemovalAddOn.price } : {}),
         createdAt: Timestamp.now(),
@@ -205,14 +167,13 @@ export default function BookScreen() {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ui.row}>
               {upcomingDates.map((date, i) => {
-                const day = dayName(date);
-                const short = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+                const short = formatDay(date);
                 return (
                   <Chip
-                    key={short}
-                    label={`${i === 0 ? "Today" : day.slice(0, 3)}\n${short}`}
-                    selected={selectedDate?.toDateString() === date.toDateString()}
-                    disabled={!techSchedule[day]?.length}
+                    key={date}
+                    label={`${i === 0 ? "Today" : dayName(date).slice(0, 3)}\n${short}`}
+                    selected={selectedDate === date}
+                    disabled={slotsOn(date, techSchedule).length === 0}
                     onPress={() => {
                       setSelectedDate(date);
                       setSelectedSlot(null);
@@ -225,6 +186,9 @@ export default function BookScreen() {
           {selectedDate && availableSlots.length > 0 && (
             <>
               <Text style={[ui.label, ui.spaced]}>Select a time</Text>
+              {isOutsideIthacaTime(ithacaTime(selectedDate, "12:00")) && (
+                <Text style={ui.hint}>Times are in Ithaca time (ET), not your phone’s time zone.</Text>
+              )}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ui.row}>
                 {availableSlots.map((slot) => (
                   <Chip key={slot} label={formatTime(slot)} selected={selectedSlot === slot} onPress={() => setSelectedSlot(slot)} />

@@ -1,0 +1,130 @@
+rules_version = '2';
+
+// Tests: npm run test:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Verified Cornell accounts, plus the demo account (see DEMO_EMAILS in app/auth.tsx).
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (request.auth.token.email.matches('.*@cornell[.]edu')
+            || request.auth.token.email == 'polish.app12@gmail.com');
+    }
+    function isMe(uid) { return allowed() && request.auth.uid == uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Profiles: any Cornell user can read them. Only you can edit yours.
+    match /users/{uid} {
+      function profileFields() {
+        return ['createdAt', 'roles', 'firstName', 'lastName', 'profileCompleted',
+                'preferences', 'location', 'instagramHandle', 'nailTechProfile'];
+      }
+      function validRoles() {
+        return request.resource.data.roles is list
+          && request.resource.data.roles.toSet().hasOnly(['user', 'nailTech']);
+      }
+
+      allow read: if allowed();
+      allow create: if isMe(uid)
+        && request.resource.data.keys().hasOnly(profileFields())
+        && validRoles();
+      // Older profiles stored an email and calendar tokens. Those can only be removed.
+      allow update: if isMe(uid)
+        && changed().hasOnly(profileFields().concat(['email', 'googleCalendar']))
+        && !request.resource.data.keys().hasAny(['email', 'googleCalendar'])
+        && (!changed().hasAny(['roles']) || validRoles());
+    }
+
+    // Bookings: only the customer and the artist can see one.
+    match /appointments/{id} {
+      allow read: if isMe(resource.data.clientId) || isMe(resource.data.techId);
+
+      // Customers request a future time with someone who is a nail artist, not themselves.
+      allow create: if isMe(request.resource.data.clientId)
+        && request.resource.data.keys().hasOnly(['techId', 'clientId', 'dateTime', 'note', 'status',
+             'appointmentType', 'pricingTier', 'tierName', 'tierPrice', 'altTimeRequest', 'addOns',
+             'removalPrice', 'createdAt'])
+        && request.resource.data.techId != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.dateTime > request.time
+        && 'nailTech' in get(/databases/$(database)/documents/users/$(request.resource.data.techId)).data.roles;
+
+      // The artist answers a pending request once. Each person can mark it as added to their calendar.
+      allow update: if (isMe(resource.data.techId)
+            && changed().hasOnly(['status'])
+            && resource.data.get('status', 'pending') == 'pending'
+            && resource.data.dateTime > request.time
+            && request.resource.data.status in ['confirmed', 'declined'])
+        || (isMe(resource.data.techId)
+            && changed().hasOnly(['techCalendarEventId'])
+            && request.resource.data.techCalendarEventId == 'added')
+        || (isMe(resource.data.clientId)
+            && changed().hasOnly(['clientCalendarEventId'])
+            && request.resource.data.clientCalendarEventId == 'added');
+    }
+
+    // Reviews: stored at reviews/{appointmentId}, so each accepted, past booking gets at most one.
+    match /reviews/{appointmentId} {
+      function appointment() {
+        return get(/databases/$(database)/documents/appointments/$(appointmentId)).data;
+      }
+
+      allow read: if allowed();
+      allow create: if isMe(request.resource.data.clientId)
+        && request.resource.data.keys().hasOnly(['techId', 'clientId', 'appointmentId', 'rating', 'comment', 'createdAt'])
+        && request.resource.data.appointmentId == appointmentId
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && appointment().clientId == request.auth.uid
+        && appointment().techId == request.resource.data.techId
+        && appointment().status == 'confirmed'
+        && appointment().dateTime < request.time;
+    }
+
+    // Applications: only you can see yours. You can't approve it, or resend it while it's pending or approved.
+    match /applications/{uid} {
+      allow read: if isMe(uid);
+      allow create: if isMe(uid) && request.resource.data.status == 'pending';
+      allow update: if isMe(uid)
+        && request.resource.data.status == 'pending'
+        && !(resource.data.status in ['pending', 'approved']);
+    }
+
+    // Chats: the ID is the two people's user IDs joined with "_", so it says who is allowed in.
+    match /threads/{threadId} {
+      function inThread() { return allowed() && request.auth.uid in threadId.split('_'); }
+      function validPreview() {
+        return request.resource.data.lastSenderId == request.auth.uid
+          && request.resource.data.lastMessageAt == request.time
+          && request.resource.data.lastMessage is string
+          && request.resource.data.lastMessage.size() <= 2000;
+      }
+
+      allow read: if allowed() && request.auth.uid in resource.data.participantIds;
+      allow create: if inThread()
+        && request.resource.data.keys().hasOnly(['participantIds', 'lastMessage', 'lastMessageAt', 'lastSenderId'])
+        && request.resource.data.participantIds == threadId.split('_')
+        && request.resource.data.participantIds.toSet().size() == 2
+        && request.resource.data.participantIds.size() == 2
+        && validPreview();
+      allow update: if inThread()
+        && changed().hasOnly(['lastMessage', 'lastMessageAt', 'lastSenderId'])
+        && validPreview();
+
+      match /messages/{messageId} {
+        allow read: if inThread();
+        allow create: if inThread()
+          && request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000;
+      }
+    }
+  }
+}

@@ -22,7 +22,6 @@ import {
 import { Polished } from '@/constants/theme';
 import { PRICING_TIER_KEYS, useAuth, UserType } from '@/contexts/AuthContext';
 import { auth } from '@/firebase/config';
-import { disconnectGoogleCalendar } from '@/lib/googleCalendar';
 import { deleteRemovedPhotos } from '@/lib/portfolio';
 import {
   ERROR_LABELS,
@@ -44,7 +43,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SectionId =
   | 'role' | 'basic' | 'location' | 'prefs' | 'services' | 'hours' | 'portfolio'
-  | 'pricing' | 'addons' | 'policies' | 'payment' | 'limit' | 'gcal';
+  | 'pricing' | 'addons' | 'policies' | 'payment' | 'limit';
 
 /** Which section to open when a required field is missing. */
 const ERROR_SECTIONS: Record<ErrorKey, SectionId> = {
@@ -149,11 +148,6 @@ export default function ProfileEditor() {
     ]);
   };
 
-  const handleCalendarDisconnect = async () => {
-    await disconnectGoogleCalendar(user.uid);
-    await refreshProfile();
-  };
-
   /** A profile card. In edit mode its header collapses/expands it and shows `preview` when closed. */
   const section = (id: SectionId, title: string, preview: string, body: React.ReactNode) => {
     const open = !editing || expanded === id;
@@ -182,7 +176,6 @@ export default function ProfileEditor() {
   const fullName = buildFullName(form.firstName, form.lastName, '');
   const schedule = formatSchedule(form.schedule);
   const tierSummary = PRICING_TIER_KEYS.filter((k) => form.pricingTiers[k].enabled);
-  const googleConnected = !!userProfile.googleCalendar;
 
   return (
     <ScrollView
@@ -390,22 +383,6 @@ export default function ProfileEditor() {
         </>
       )}
 
-      {section('gcal', 'Calendar', googleConnected ? 'Connected' : 'Not connected', googleConnected ? (
-        <View style={styles.calendarRow}>
-          <Ionicons name="checkmark-circle" size={18} color={Polished.colors.success} />
-          <Text style={styles.calendarConnectedText}>Connected</Text>
-          {editing && (
-            <TouchableOpacity onPress={handleCalendarDisconnect} style={styles.disconnectButton}>
-              <Text style={styles.disconnectText}>Disconnect</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      ) : (
-        <Text style={styles.readOnlyTextMuted}>
-          Not connected. Sign out and sign back in with Google to link your calendar.
-        </Text>
-      ))}
-
       {editing && (
         <View style={styles.buttonRow}>
           <Button title="Save" loading={saving} onPress={handleSave} style={{ flex: 1 }} />
@@ -497,10 +474,6 @@ const styles = StyleSheet.create({
   roleChipSelected: { borderColor: c.primary, backgroundColor: c.primary },
   roleChipText: { ...Polished.typography.bodyMedium, color: c.textSecondary },
   roleChipTextSelected: { color: '#fff' },
-  calendarRow: { flexDirection: 'row', alignItems: 'center', gap: Polished.spacing.sm },
-  calendarConnectedText: { ...Polished.typography.body, color: c.success, fontWeight: '600', flex: 1 },
-  disconnectButton: { paddingHorizontal: Polished.spacing.md, paddingVertical: Polished.spacing.sm },
-  disconnectText: { ...Polished.typography.caption, color: c.error, fontWeight: '600' },
   buttonRow: { flexDirection: 'row', gap: Polished.spacing.md, marginBottom: Polished.spacing.lg },
   becomeTechCard: { gap: Polished.spacing.md, marginBottom: Polished.spacing.xxl, borderColor: c.primary + '40' },
   becomeTechIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.primary + '15', alignItems: 'center', justifyContent: 'center' },

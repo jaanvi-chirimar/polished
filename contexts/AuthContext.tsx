@@ -1,7 +1,7 @@
 import { auth, db } from '@/firebase/config';
 import type { Schedule } from '@/lib/time';
 import { User, onAuthStateChanged } from 'firebase/auth';
-import { deleteField, doc, DocumentData, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
+import { deleteField, doc, DocumentData, getDoc, getDocFromServer, setDoc, updateDoc } from 'firebase/firestore';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 export type UserType = 'user' | 'nailTech';
@@ -42,7 +42,6 @@ export interface UserProfile {
   location?: string;
   instagramHandle?: string;
   nailTechProfile?: NailTechProfile;
-  googleCalendar?: { accessToken: string; refreshToken: string; expiresAt: number };
   createdAt?: Date;
 }
 
@@ -82,7 +81,7 @@ function parseProfile(uid: string, email: string | null, data: DocumentData): Us
         : [];
   return {
     uid,
-    email: data.email ?? email,
+    email,
     roles,
     firstName: data.firstName,
     lastName: data.lastName,
@@ -91,7 +90,6 @@ function parseProfile(uid: string, email: string | null, data: DocumentData): Us
     location: data.location,
     instagramHandle: data.instagramHandle,
     nailTechProfile: data.nailTechProfile,
-    googleCalendar: data.googleCalendar,
     createdAt: data.createdAt?.toDate?.(),
   };
 }
@@ -116,6 +114,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const snap = fromServer ? await getDocFromServer(ref).catch(() => getDoc(ref)) : await getDoc(ref);
       setUserProfile(snap.exists() ? parseProfile(firebaseUser.uid, firebaseUser.email, snap.data()) : null);
+
+      // Older builds saved an email and Google Calendar tokens here, where other users could read them.
+      if (snap.exists() && ('email' in snap.data() || 'googleCalendar' in snap.data())) {
+        updateDoc(ref, { email: deleteField(), googleCalendar: deleteField() }).catch((error) =>
+          console.error('Profile cleanup error:', error)
+        );
+      }
     } catch (error) {
       console.error('Error fetching user profile:', error);
       setUserProfile(null);
@@ -139,12 +144,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadProfile]);
 
   const saveProfile = useCallback(async (profile: UserProfile) => {
-    // Calendar tokens are managed by lib/googleCalendar, so they're never written here.
-    const { uid, googleCalendar, nailTechProfile, createdAt, ...fields } = profile;
+    const { uid, nailTechProfile, createdAt, ...fields } = profile;
     const data: Record<string, unknown> = { createdAt: createdAt ?? new Date() };
     for (const [key, value] of Object.entries(fields)) {
       data[key] = value === undefined ? deleteField() : value;
     }
+    data.email = deleteField(); // other users can read this doc; the email comes from the sign-in instead
     // Kept even when the tech role is turned off, so it comes back if it's turned on again.
     if (nailTechProfile) data.nailTechProfile = stripUndefined(nailTechProfile);
 
