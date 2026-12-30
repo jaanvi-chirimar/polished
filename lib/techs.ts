@@ -10,6 +10,8 @@ export type Tech = {
   name: string;
   location: string;
   isTech: boolean;
+  /** Made up, for Apple's reviewers. */
+  isSample: boolean;
   profile: NailTechProfile;
 };
 
@@ -20,6 +22,7 @@ export function toTech(id: string, data: DocumentData): Tech {
     name: buildFullName(data.firstName, data.lastName, 'Unnamed Tech'),
     location: profile.location || data.location || '',
     isTech: Array.isArray(data.roles) && data.roles.includes('nailTech'),
+    isSample: data.sample === true,
     profile,
   };
 }

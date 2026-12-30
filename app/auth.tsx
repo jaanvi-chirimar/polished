@@ -1,7 +1,9 @@
+import ReviewerSignIn from '@/components/ReviewerSignIn';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui';
 import { auth, db } from '@/firebase/config';
+import { openPage } from '@/lib/pages';
 import type { TokenResponse } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
@@ -52,6 +54,7 @@ async function completeSignIn(
  */
 export default function AuthScreen() {
   const { saveProfile } = useAuth();
+  const [reviewing, setReviewing] = useState(false);
 
   const [googleRequest, googleResponse, googlePromptAsync] = Google.useAuthRequest({
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
@@ -67,6 +70,17 @@ export default function AuthScreen() {
     if (!authentication?.accessToken) return;
     completeSignIn(authentication, saveProfile).finally(() => setFinishedResponse(googleResponse));
   }, [googleResponse, authentication, saveProfile]);
+
+  if (reviewing) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.content}>
+          <Text style={styles.title}>App Review</Text>
+          <ReviewerSignIn onBack={() => setReviewing(false)} />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -85,7 +99,13 @@ export default function AuthScreen() {
           onPress={() => googlePromptAsync()}
         />
         <Text style={styles.note}>@cornell.edu accounts only</Text>
+        <Text style={styles.note}>
+          By signing in, you confirm you’re 18 or older and agree to our{' '}
+          <Text style={styles.link} accessibilityRole="link" onPress={() => openPage('terms')}>Terms</Text> and{' '}
+          <Text style={styles.link} accessibilityRole="link" onPress={() => openPage('privacy')}>Privacy policy</Text>.
+        </Text>
       </View>
+      <Text style={styles.review} accessibilityRole="button" onPress={() => setReviewing(true)}>App Review sign-in</Text>
     </View>
   );
 }
@@ -97,4 +117,6 @@ const styles = StyleSheet.create({
   title: { ...Polished.typography.title, color: Polished.colors.text },
   subtitle: { ...Polished.typography.body, color: Polished.colors.textSecondary, marginBottom: Polished.spacing.xxl, lineHeight: 22 },
   note: { ...Polished.typography.caption, color: Polished.colors.textMuted, textAlign: 'center' },
+  review: { ...Polished.typography.caption, color: Polished.colors.textMuted, textAlign: 'center', padding: Polished.spacing.lg, marginBottom: Polished.spacing.xxxl },
+  link: { color: Polished.colors.primaryDark, fontWeight: '600' },
 });

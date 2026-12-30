@@ -10,7 +10,7 @@
 import { db } from '@/firebase/config';
 import { closeOpenBookingsWith } from '@/lib/appointments';
 import {
-  collection, deleteDoc, doc, getDocs, limitToLast, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  collection, deleteDoc, doc, getDocsFromServer, limitToLast, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 // ---- Blocking ----
@@ -117,7 +117,7 @@ export type ChatLine = { id: string; senderId: string; text: string };
 
 /** The newest messages in a reported chat, oldest first. */
 export async function fetchReportedChat(threadId: string): Promise<ChatLine[]> {
-  const snap = await getDocs(query(collection(db, 'threads', threadId, 'messages'), orderBy('createdAt'), limitToLast(50)));
+  const snap = await getDocsFromServer(query(collection(db, 'threads', threadId, 'messages'), orderBy('createdAt'), limitToLast(50)));
   return snap.docs.map((d) => ({ id: d.id, senderId: d.data().senderId, text: d.data().text }));
 }
 

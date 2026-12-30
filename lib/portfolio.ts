@@ -4,7 +4,7 @@ import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage
 import { useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 
-/** Reads a local file as a Blob. XHR is more reliable than fetch() for this in React Native. */
+/** Reads a file or data address as a Blob. XHR is more reliable than fetch() for this in React Native. */
 function readBlob(uri: string): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -29,6 +29,7 @@ export async function pickAndUploadPhotos(uid: string, folder: PhotoFolder, limi
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     quality: 0.7,
+    base64: true, // a fresh JPEG. The original file can hold the exact place it was taken.
     allowsMultipleSelection: true,
     selectionLimit: limit, // 0 = no limit
   });
@@ -38,8 +39,9 @@ export async function pickAndUploadPhotos(uid: string, folder: PhotoFolder, limi
   try {
     // One at a time: on iPhone, several at once sometimes never finish.
     for (const asset of result.assets) {
+      if (!asset.base64) throw new Error('No JPEG for this photo'); // never upload the original
       const photoRef = ref(storage, `${folder}/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
-      await uploadBytes(photoRef, await readBlob(asset.uri), { contentType: asset.mimeType ?? 'image/jpeg' });
+      await uploadBytes(photoRef, await readBlob(`data:image/jpeg;base64,${asset.base64}`), { contentType: 'image/jpeg' });
       urls.push(await getDownloadURL(photoRef));
     }
     return urls;

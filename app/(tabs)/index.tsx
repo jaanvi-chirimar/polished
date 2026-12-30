@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
 import { byDateAsc, subscribeToAllBusy, subscribeToAppointments } from "@/lib/appointments";
 import { Busy, HOUR, openSlots } from "@/lib/booking";
+import { REVIEWER_ID } from "@/lib/review";
 import { priceFrom, Tech, toTech } from "@/lib/techs";
 import { ithacaDay } from "@/lib/time";
 import { useBlocks } from "@/lib/useBlocks";
@@ -68,10 +69,11 @@ export default function HomeScreen() {
   // Customers see every tech, filtered on the phone below
   useEffect(() => {
     if (!user || !isCustomer) return;
+    const isReviewer = user.uid === REVIEWER_ID;
     return onSnapshot(
-      query(collection(db, "users"), where("roles", "array-contains", "nailTech")),
+      query(collection(db, "users"), isReviewer ? where("sample", "==", true) : where("roles", "array-contains", "nailTech")),
       (snapshot) => {
-        setTechs(snapshot.docs.map((d) => toTech(d.id, d.data())));
+        setTechs(snapshot.docs.map((d) => toTech(d.id, d.data())).filter((t) => t.isTech && t.isSample === isReviewer));
         setLoading(false);
       },
       (error) => {
@@ -83,7 +85,7 @@ export default function HomeScreen() {
 
   // Today's bookings, so "Available today" means there's really a time left
   useEffect(() => {
-    if (!user || !isCustomer) return;
+    if (!user || !isCustomer || user.uid === REVIEWER_ID) return; // reviewers can't read real artists' times
     return subscribeToAllBusy(new Date(Date.now() + 36 * HOUR), setBusy);
   }, [user, isCustomer]);
 

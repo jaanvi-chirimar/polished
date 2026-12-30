@@ -499,6 +499,12 @@ test('photos: images only, in your own folder', async () => {
   await no(uploadBytes(photo(tech, 'portfolios/tech/big.jpg'), new Uint8Array(20 * 1024 * 1024), image));
   await no(uploadBytes(photo(tech, 'elsewhere/a.jpg'), bytes, image));
   await no(deleteObject(photo(client, 'portfolios/tech/a.jpg')));
+  // Apple's reviewer: their own folder only.
+  const reviewer = env.authenticatedContext('reviewer', { reviewer: true });
+  await ok(uploadBytes(photo(reviewer, 'portfolios/reviewer/a.jpg'), bytes, image));
+  await ok(getDownloadURL(photo(reviewer, 'portfolios/reviewer/a.jpg')));
+  await no(getDownloadURL(photo(reviewer, 'portfolios/tech/a.jpg')));
+  await no(uploadBytes(photo(reviewer, 'portfolios/tech/b.jpg'), bytes, image));
   await ok(deleteObject(photo(tech, 'portfolios/tech/a.jpg')));
 });
 

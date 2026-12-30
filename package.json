@@ -11,7 +11,7 @@
     "lint": "expo lint",
     "test": "npm run test:logic && npm run test:rules",
     "test:logic": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/booking.test.mjs tests/words.test.mjs",
-    "test:rules": "npx --yes firebase-tools@14 emulators:exec --project demo-polished --only auth,firestore,storage \"node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rules.test.mjs tests/booking-flow.test.mjs tests/safety.test.mjs functions/jobs.test.js functions/accounts.test.js\""
+    "test:rules": "npx --yes firebase-tools@14 emulators:exec --project demo-polished --only auth,firestore,storage \"node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rules.test.mjs tests/booking-flow.test.mjs tests/safety.test.mjs functions/jobs.test.js functions/accounts.test.js functions/review.test.js\""
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

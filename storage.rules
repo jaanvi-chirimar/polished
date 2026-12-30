@@ -5,14 +5,16 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // Same accounts as firestore.rules.
-    function allowed() {
+    function isCornell() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && (request.auth.token.email.matches('.*@cornell[.]edu')
             || request.auth.token.email == 'polish.app12@gmail.com');
     }
+    // Apple's reviewers (functions/review.js) only get their own folders.
+    function isReviewer() { return request.auth != null && request.auth.token.get('reviewer', false) == true; }
 
-    function isMe(uid) { return allowed() && request.auth.uid == uid; }
+    function isMe(uid) { return (isReviewer() || isCornell()) && request.auth.uid == uid; }
     // Images up to 20 MB.
     function validPhoto() {
       return request.resource.contentType.matches('image/.*') && request.resource.size < 20 * 1024 * 1024;
@@ -20,7 +22,7 @@ service firebase.storage {
 
     // Portfolio photos: any Cornell user can view them. Only the owner can add or delete.
     match /portfolios/{uid}/{allPaths=**} {
-      allow read: if allowed();
+      allow read: if isCornell() || isMe(uid);
       allow create, update: if isMe(uid) && validPhoto();
       allow delete: if isMe(uid);
     }

@@ -3,6 +3,7 @@ import { BackHeader, Button, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth, functions } from '@/firebase/config';
+import { openPage } from '@/lib/pages';
 import { useBlocks } from '@/lib/useBlocks';
 import { getUserName } from '@/lib/utils';
 import { signOut } from 'firebase/auth';
@@ -11,7 +12,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-/** Who you blocked, and deleting your account. Opened from Profile. */
+/** Who you blocked, help and terms, and deleting your account. Opened from Profile. */
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -44,7 +45,7 @@ export default function AccountScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: 48, gap: Polished.spacing.lg }} showsVerticalScrollIndicator={false}>
         <View style={ui.card}>
           <Text style={ui.label}>Signed in as</Text>
-          <Text style={ui.body}>{user?.email}</Text>
+          <Text style={ui.body}>{user?.email ?? 'App Review'}</Text>
         </View>
 
         <View style={[ui.card, { gap: Polished.spacing.sm }]}>
@@ -54,6 +55,12 @@ export default function AccountScreen() {
           ) : (
             <Text style={ui.body}>{blocked ? 'Nobody. To block someone, tap ••• on their page or in a chat.' : 'Loading…'}</Text>
           )}
+        </View>
+
+        <View style={{ gap: Polished.spacing.sm }}>
+          <Button variant="secondary" title="Help and contact" onPress={() => openPage('help')} />
+          <Button variant="secondary" title="Terms" onPress={() => openPage('terms')} />
+          <Button variant="secondary" title="Privacy policy" onPress={() => openPage('privacy')} />
         </View>
 
         <View style={ui.card}>

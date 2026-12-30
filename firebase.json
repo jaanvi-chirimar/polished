@@ -1,6 +1,7 @@
 {
   "firestore": { "rules": "firestore.rules" },
   "storage": { "rules": "storage.rules" },
+  "hosting": { "public": "site", "cleanUrls": true },
   "functions": { "source": "functions", "ignore": ["node_modules", "*.test.js"] },
   "emulators": {
     "auth": { "port": 9299 },

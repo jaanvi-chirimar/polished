@@ -27,7 +27,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `app/booking/[id].tsx` | One booking: where it stands, the address, and every button (say yes, cancel, review…). Notifications open this. |
 | `app/respond/[id].tsx` | The artist accepting a request or suggesting a change. |
 | `app/report.tsx`, `app/reports.tsx` | Reporting someone, and where admins read reports, see no-shows, delete reviews and suspend people. |
-| `app/account.tsx` | Who you blocked, and deleting your account. Opened from Profile. |
+| `app/account.tsx` | Who you blocked, help and terms, and deleting your account. Opened from Profile. |
 | `contexts/AuthContext.tsx` | `useAuth()` → `user`, `userProfile`, `isTech`, `isCustomer`, `isAdmin`, `saveProfile`, `refreshProfile`. Also the main types. |
 | `components/ProfileEditor.tsx` | The Profile tab: view mode, plus edit mode with collapsible sections. |
 | `components/SetupWizard.tsx` | The step-by-step form behind `/setup` (new users) and `/artist-setup` (approved artists). |
@@ -45,8 +45,10 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `lib/words.ts`, `lib/checkWords.ts` | The bad-word list, and the alert when something matches. |
 | `lib/applications.ts` | Sending, reading and reviewing artist applications. |
 | `lib/techs.ts` | Loading a tech and reading their prices. |
+| `lib/review.ts`, `components/ReviewerSignIn.tsx` | The username and password sign-in for Apple's reviewers. `functions/review.js` is the server half. |
 | `lib/time.ts` | `"HH:MM"` helpers, Ithaca time, start times in a schedule. |
-| `lib/` (other) | `utils` (names, dates, chat thread IDs), `calendar` (Add to calendar), `portfolio` (photo upload). |
+| `lib/` (other) | `utils` (names, dates, chat thread IDs), `calendar` (Add to calendar), `portfolio` (photo upload), `pages` (opens the web pages in `site/`). |
+| `site/` | The public help, terms and privacy pages. Plain HTML, on Firebase Hosting. |
 | `functions/` | Runs on Firebase's servers, not in the app. `messages.js` is what notifications say, `jobs.js` is what happens, `accounts.js` deletes and suspends accounts, `index.js` is when. |
 | `constants/theme.ts` | Colors, spacing, type. Use these instead of hard-coded values. |
 | `constants/nailTechOptions.ts` | Every option list (locations, tools, designs, services, payment methods, tiers). |
@@ -76,6 +78,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 - **Suspending.** `suspended/{uid}` makes the rules refuse anything they send. `functions/` then disables their sign-in, takes artists off the list and ends their bookings. An open app can stay signed in for up to an hour, but nothing it sends goes through.
 - **Deleting an account needs `functions/`,** because it touches other people's bookings and chats. Past bookings stay for the other person without the name, notes, photos or address. Reports stay, and so do chats someone reported.
 - **The word filter runs in the app.** `findBadWord` stops slurs and threats everywhere, and swearing on anything public. Reports aren't filtered, so people can quote what was said. Someone with a changed app could get around it, which is what reporting is for.
+- **Apple's reviewers get their own world.** They can't have a Cornell account, so `functions/review.js` signs them in as `reviewer` and makes sample people, bookings and chats, starting over at each sign-in. The sample artist accepts every request. The rules only let `reviewer` see and reach people marked `sample`, and stop everyone else from reaching those. What to tell Apple is in `docs/APPLE-REVIEW.md`.
 - **Unsaved photos are cleaned up.** Photos upload as soon as they're picked. `useUploadCleanup` deletes them if the form closes without saving, so call the function it returns *before* saving, not after.
 - **Add to calendar.** Confirmed bookings have an "Add to calendar" button. It opens the iPhone's own New Event screen (`expo-calendar`) with the booking filled in. iOS 17 and later need no calendar permission for this, and sign-in only asks for name and email. Once they save the event, `techCalendarEventId` / `clientCalendarEventId` is set to `"added"` and the button becomes "In your calendar".
 
@@ -85,7 +88,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 
 | Collection | Main fields |
 |---|---|
-| `users/{uid}` | `roles`, `firstName`, `lastName`, `location`, `profileCompleted`, `nailTechProfile` { bio, tools, designs, portfolio, availabilities { schedule, appointmentMinutes, daysOff, paused }, usePricingTiers, pricingTiers, startingPrice, removalAddOn, paymentMethods, maxAppointmentsPerWeek, policies } |
+| `users/{uid}` | `roles`, `firstName`, `lastName`, `location`, `profileCompleted`, `nailTechProfile` { bio, tools, designs, portfolio, availabilities { schedule, appointmentMinutes, daysOff, paused }, usePricingTiers, pricingTiers, startingPrice, removalAddOn, paymentMethods, maxAppointmentsPerWeek, policies }, `sample` (only on the made-up people for Apple's reviewers) |
 | `appointments/{id}` | `clientId`, `techId`, `dateTime`, `createdAt`, `status`, `duration` (minutes, once confirmed), `offer` (the suggested change), `price` (the total, if it came from one), `closedBy`, `closeReason`, `reminded`, `appointmentType`, `pricingTier`, `tierName`, `tierPrice`, `startingPrice`, `addOns`, `removalPrice`, `note`, `inspo` (photo links), `altTimeRequest`, `techCalendarEventId` / `clientCalendarEventId` (set once that person saves the event) |
 | `busy/{appointmentId}` | `techId`, `start`, `end`, `heldAt`. Any Cornell user can read it, so never put a name in it. |
 | `details/{appointmentId}` | `techId`, `address`, `payment` |
@@ -113,6 +116,8 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 - Bookings accepted before `busy` times existed don't block anything.
 - Artist approval and the booking rules are only enforced once `firestore.rules` is published.
 - Delete account and suspending someone's sign-in don't work until `functions/` is deployed. Apple requires delete account, so deploy before submitting.
+- The help, terms and privacy links in the app don't open until `site/` is published.
+- The App Review sign-in doesn't work until `functions/` is deployed with its password.
 - No notifications until there's an Expo project ID in `app.json` and `functions/` is deployed (Blaze plan).
 
 ---
@@ -123,7 +128,9 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 - **Add an option** (location, tool, payment…): edit `constants/nailTechOptions.ts`.
 - **Add a tech profile field:** add it to `NailTechProfile` (`AuthContext.tsx`) and to `ProfileForm`, `formFromProfile` and `profileFromForm` (`lib/profileForm.ts`). Add an input in `components/profile/`, place it in `SetupWizard.tsx` and `ProfileEditor.tsx`, and show it in `tech/[id].tsx`.
 - **Test with a non-Cornell account:** add the email to `DEMO_EMAILS` in `app/auth.tsx`, and to `allowed()` in both rules files.
-- **Run the tests:** `npm test`. `tests/booking.test.mjs` checks deadlines and open times, and `tests/words.test.mjs` the word filter. The rest run on local emulators (needs Java): who can do what (`rules.test.mjs`), the app's real booking code as different people (`booking-flow.test.mjs`), blocking, reports and no-shows (`safety.test.mjs`), notifications (`functions/jobs.test.js`), and deleting and suspending accounts (`functions/accounts.test.js`). None of them touch real data.
+- **Run the tests:** `npm test`. `tests/booking.test.mjs` checks deadlines and open times, and `tests/words.test.mjs` the word filter. The rest run on local emulators (needs Java): who can do what (`rules.test.mjs`), the app's real booking code as different people (`booking-flow.test.mjs`), blocking, reports and no-shows (`safety.test.mjs`), notifications (`functions/jobs.test.js`), deleting and suspending accounts (`functions/accounts.test.js`), and the login for Apple's reviewers (`functions/review.test.js`). None of them touch real data.
+- **Publish `site/`:** `npx firebase-tools deploy --only hosting --project <project id>`. If the app starts collecting or sharing something new, update `site/privacy.html` too.
 - **Deploy `functions/`:** `cd functions && npm install`, then `npx firebase-tools deploy --only functions`.
+- **Set the App Review password:** `npx firebase-tools functions:secrets:set REVIEW_PASSWORD`, before deploying `functions/` the first time. Use 16 or more random characters, or it won't work. To change it, run it again and deploy again. The function also needs permission to sign people in: in Google Cloud, under IAM & Admin → Service Accounts, open the "Compute Engine default service account", and on its Permissions tab give that same account the "Service Account Token Creator" role. Do it on that one account, not the whole project.
 - **Make someone an admin:** in the Firebase console, add a doc to `admins` whose ID is their user ID (Authentication → Users). They need to reopen the app.
 - **Make someone a tech by hand:** in the Firebase console, add `"nailTech"` to their `roles`.
