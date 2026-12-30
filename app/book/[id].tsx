@@ -1,4 +1,5 @@
 import DayChips from "@/components/DayChips";
+import FormScroll from "@/components/FormScroll";
 import PhotoEditor from "@/components/PhotoEditor";
 import { BackHeader, Button, Chip, ui } from "@/components/ui";
 import { APPOINTMENT_TYPES, REMOVAL_ONLY } from "@/constants/nailTechOptions";
@@ -131,7 +132,7 @@ export default function BookScreen() {
   return (
     <View style={[ui.screen, { paddingTop: insets.top + 24, paddingHorizontal: Polished.spacing.xl }]}>
       <BackHeader title={`Book with ${tech?.name ?? name ?? "Nail Tech"}`} />
-      <ScrollView contentContainerStyle={{ paddingBottom: Polished.spacing.xxxl }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
+      <FormScroll contentContainerStyle={{ paddingBottom: Polished.spacing.xxxl }}>
         {(techTools.length > 0 || techDesigns.length > 0) && (
           <Section label="What they do">
             {techTools.length > 0 && <Text style={ui.body}>{techTools.join(" · ")}</Text>}
@@ -259,7 +260,7 @@ export default function BookScreen() {
         </View>
         <Text style={ui.hint}>You pay the artist directly. They have 48 hours to answer.</Text>
         <Button title="Send request" loading={submitting} disabled={!tech || uploading || availability?.paused} onPress={handleSend} />
-      </ScrollView>
+      </FormScroll>
     </View>
   );
 }

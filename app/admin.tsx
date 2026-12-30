@@ -1,3 +1,4 @@
+import FormScroll from '@/components/FormScroll';
 import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -63,8 +64,7 @@ export default function AdminScreen() {
               data={current.items}
               keyExtractor={(a) => a.uid}
               contentContainerStyle={{ paddingBottom: insets.bottom + Polished.spacing.xxl }}
-              automaticallyAdjustKeyboardInsets
-              keyboardShouldPersistTaps="handled"
+              renderScrollComponent={(props) => <FormScroll {...props} />}
               renderItem={({ item }) => <ApplicationReview application={item} isMine={item.uid === user?.uid} onOpenPhoto={setPhoto} />}
             />
           )}

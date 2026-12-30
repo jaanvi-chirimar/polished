@@ -1,3 +1,4 @@
+import FormScroll from '@/components/FormScroll';
 import { BackHeader, Button, Chip, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -6,7 +7,7 @@ import { useBlocks } from '@/lib/useBlocks';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Reporting someone. Admins see it in /reports. */
@@ -40,7 +41,7 @@ export default function ReportScreen() {
   return (
     <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
       <BackHeader title={`Report ${name}`} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <FormScroll contentContainerStyle={{ paddingBottom: 48 }}>
         <Text style={ui.label}>What’s wrong?</Text>
         <View style={ui.chipRow}>
           {REPORT_REASONS.map((r) => (
@@ -67,7 +68,7 @@ export default function ReportScreen() {
           {from === 'chat' ? `The Polished team will be able to read this chat. ` : ''}We don’t tell {name} who reported them. If you’re in danger, call 911.
         </Text>
         <Button title="Send report" loading={sending} disabled={!reason} onPress={handleSend} />
-      </ScrollView>
+      </FormScroll>
     </View>
   );
 }

@@ -66,6 +66,7 @@ export default function DaysOffEditor({ daysOff, onChange }: { daysOff: DaysOff[
                 display={Platform.OS === 'ios' ? 'inline' : 'default'}
                 accentColor={Polished.colors.primary}
                 themeVariant="light"
+                style={styles.picker}
                 onChange={(_e, picked) => {
                   setEditing(null);
                   if (picked) pick(open, toDay(picked));
@@ -84,6 +85,7 @@ export default function DaysOffEditor({ daysOff, onChange }: { daysOff: DaysOff[
 }
 
 const styles = StyleSheet.create({
+  picker: { alignSelf: 'center' }, // always 320 wide, so on small phones it needs the card's padding on both sides
   row: { marginBottom: Polished.spacing.sm },
   day: {
     paddingHorizontal: Polished.spacing.md,

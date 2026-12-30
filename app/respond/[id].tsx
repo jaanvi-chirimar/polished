@@ -1,4 +1,5 @@
 import DayChips from '@/components/DayChips';
+import FormScroll from '@/components/FormScroll';
 import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
 import { APPOINTMENT_TYPES, REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
@@ -127,7 +128,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
   const times = TIMES.includes(time) ? TIMES : [...TIMES, time].sort();
 
   return (
-    <ScrollView contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <FormScroll contentContainerStyle={styles.content}>
       <Text style={[ui.body, styles.gap]}>
         {appt.otherName} asked for {formatDateTime(appt.dateTime)}.
         {suggesting ? ' Change what you need. It’s held for them for 24 hours.' : ''}
@@ -231,7 +232,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
       />
 
       <Button title={suggesting ? 'Send suggestion' : 'Accept'} loading={saving} disabled={taken} onPress={handleSend} />
-    </ScrollView>
+    </FormScroll>
   );
 }
 

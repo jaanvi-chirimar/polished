@@ -1,3 +1,4 @@
+import FormScroll from '@/components/FormScroll';
 import PhotoRow from '@/components/PhotoRow';
 import SafetyMenu from '@/components/SafetyMenu';
 import { BackHeader, Button, CenterMessage, Stars, ui } from '@/components/ui';
@@ -20,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const showError = (error: unknown) => {
@@ -93,7 +94,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
   const gone = appt.otherName === DELETED_ACCOUNT;
 
   return (
-    <ScrollView contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <FormScroll contentContainerStyle={styles.content}>
       <Text style={[ui.subtitle, { color: tone === 'good' ? Polished.colors.success : tone === 'action' ? Polished.colors.primary : Polished.colors.text }]}>
         {title}
       </Text>
@@ -156,7 +157,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
           ))}
       </View>
       {status === 'confirmed' && !upcoming && !gone && <NoShow appt={appt} as={as} uid={uid} />}
-    </ScrollView>
+    </FormScroll>
   );
 }
 

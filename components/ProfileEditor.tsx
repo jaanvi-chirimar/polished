@@ -1,4 +1,5 @@
 import ApplicationCard from '@/components/ApplicationCard';
+import FormScroll from '@/components/FormScroll';
 import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
@@ -43,7 +44,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SectionId =
@@ -219,12 +220,9 @@ export default function ProfileEditor() {
   );
 
   return (
-    <ScrollView
+    <FormScroll
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + Polished.spacing.lg }]}
-      automaticallyAdjustKeyboardInsets
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
         <View style={styles.headerSide} />
@@ -471,7 +469,7 @@ export default function ProfileEditor() {
       )}
 
       <Button variant="danger" title="Log Out" onPress={handleLogout} />
-    </ScrollView>
+    </FormScroll>
   );
 }
 

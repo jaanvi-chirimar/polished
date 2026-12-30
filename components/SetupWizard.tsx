@@ -1,3 +1,4 @@
+import FormScroll from '@/components/FormScroll';
 import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
@@ -27,7 +28,7 @@ import { ErrorKey, formFromProfile, profileFromForm, useProfileForm, validatePro
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 type Step = 'role' | 'basic' | 'prefs' | 'services' | 'schedule' | 'pricing';
 
@@ -144,7 +145,8 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
         <View style={styles.backBtn} />
       </View>
 
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {/* The view around this already makes room for the keyboard, to keep Next above it. */}
+      <FormScroll style={styles.scrollView} contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets={false}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
 
@@ -234,7 +236,7 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
             <PoliciesEditor form={form} set={set} errors={errors} />
           </>
         )}
-      </ScrollView>
+      </FormScroll>
 
       <View style={styles.bottomNav}>
         <Button title={!isLastStep ? 'Next' : mode === 'artist' ? 'Go live' : wantsToApply ? 'Continue to application' : 'Finish'} loading={saving} onPress={isLastStep ? handleSubmit : handleNext} />

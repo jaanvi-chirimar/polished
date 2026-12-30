@@ -262,7 +262,7 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/appointments/$(appointmentId)).data;
       }
 
-      allow read: if allowed() && (!isReviewer() || isSample(resource.data.techId));
+      allow read: if allowed() && (!isReviewer() || resource == null || isSample(resource.data.techId));
       allow create: if isMe(request.resource.data.clientId)
         && request.resource.data.keys().hasOnly(['techId', 'clientId', 'appointmentId', 'rating', 'comment', 'createdAt'])
         && request.resource.data.appointmentId == appointmentId

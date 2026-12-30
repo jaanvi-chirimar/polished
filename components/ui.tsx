@@ -39,6 +39,7 @@ export const ui = StyleSheet.create({
     padding: s.lg,
     marginBottom: s.lg,
     backgroundColor: c.surface,
+    maxHeight: 200, // long text scrolls inside, so the box always fits above the keyboard
   },
   inputError: { borderColor: c.error },
   textArea: { minHeight: 80, textAlignVertical: 'top' },

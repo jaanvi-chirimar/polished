@@ -1,3 +1,4 @@
+import FormScroll from '@/components/FormScroll';
 import PhotoEditor from '@/components/PhotoEditor';
 import { FieldError } from '@/components/profile/ProfileFields';
 import { BackHeader, Button, CenterMessage, ui } from '@/components/ui';
@@ -10,7 +11,7 @@ import { useUploadCleanup } from '@/lib/portfolio';
 import { buildFullName } from '@/lib/utils';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** "Become a nail artist": the application. An admin reviews it in /admin. */
@@ -85,12 +86,7 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      automaticallyAdjustKeyboardInsets
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
+    <FormScroll contentContainerStyle={styles.content}>
       {previous?.declineReason ? (
         <View style={[ui.card, styles.gap]}>
           <Text style={[ui.label, { marginBottom: 4 }]}>What to fix</Text>
@@ -133,7 +129,7 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
       <FieldError message={showErrors ? photoError : undefined} />
 
       <Button title="Send application" loading={sending} onPress={handleSend} style={{ marginTop: Polished.spacing.sm }} />
-    </ScrollView>
+    </FormScroll>
   );
 }
 

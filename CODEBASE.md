@@ -33,6 +33,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `components/SetupWizard.tsx` | The step-by-step form behind `/setup` (new users) and `/artist-setup` (approved artists). |
 | `components/ApplicationCard.tsx` | Shows where your application stands, on Home and Profile. |
 | `components/ui.tsx` | Shared building blocks: `Button`, `Chip`, `BackHeader`, `CenterMessage`, `Stars`, and common styles (`ui.card`, `ui.input`…). Use these before writing new styles. |
+| `components/FormScroll.tsx` | The scrolling part of any screen you type in. Keeps the box you're typing in above the keyboard. Use it instead of `ScrollView` on forms. |
 | `components/PhotoEditor.tsx`, `components/PhotoRow.tsx` | Adding and removing photos (portfolio, application, inspo), and showing them with tap for full screen. |
 | `components/SafetyMenu.tsx` | The "•••" on an artist page, chat or booking: report or block. |
 | `components/profile/` | Form pieces (hours, days off, pricing, location…) shared by setup and the Profile tab. |

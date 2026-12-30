@@ -68,82 +68,89 @@ export default function ScheduleEditor({
       {DAYS_OF_WEEK.map((day) => {
         const blocks = schedule[day] ?? [];
         const hasBlocks = blocks.length > 0;
+        const open = editing?.day === day && blocks[editing.index] ? editing : null;
         return (
           <View key={day} style={styles.day}>
-            <View style={[styles.dayCircle, hasBlocks && styles.dayCircleActive]}>
-              <Text style={[styles.dayCircleText, hasBlocks && styles.dayCircleTextActive]}>{day[0]}</Text>
-            </View>
+            <View style={styles.dayRow}>
+              <View style={[styles.dayCircle, hasBlocks && styles.dayCircleActive]}>
+                <Text style={[styles.dayCircleText, hasBlocks && styles.dayCircleTextActive]}>{day[0]}</Text>
+              </View>
 
-            <View style={{ flex: 1 }}>
-              {!hasBlocks && <Text style={styles.unavailable}>Unavailable</Text>}
-              {blocks.map((block, index) => {
-                const isEditing = editing?.day === day && editing.index === index;
-                return (
-                  <View key={index}>
-                    <View style={styles.blockRow}>
-                      <TouchableOpacity
-                        style={styles.timeButton}
-                        onPress={() => setEditing({ day, index, field: 'start' })}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={styles.timeText}>{formatTime(block.start)}</Text>
-                      </TouchableOpacity>
-                      <Text style={styles.dash}>–</Text>
-                      <TouchableOpacity
-                        style={styles.timeButton}
-                        onPress={() => setEditing({ day, index, field: 'end' })}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={styles.timeText}>{formatTime(block.end)}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.iconButton}
-                        onPress={() => {
-                          setDay(day, blocks.filter((_, i) => i !== index));
-                          setEditing(null);
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="close" size={16} color={Polished.colors.textMuted} />
-                      </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                {!hasBlocks && <Text style={styles.unavailable}>Unavailable</Text>}
+                {blocks.map((block, index) => {
+                  const isOpen = (field: Editing['field']) => open?.index === index && open.field === field;
+                  return (
+                    <View key={index}>
+                      <View style={styles.blockRow}>
+                        <TouchableOpacity
+                          style={[styles.timeButton, isOpen('start') && styles.timeButtonOpen]}
+                          onPress={() => setEditing(isOpen('start') ? null : { day, index, field: 'start' })}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.timeText}>{formatTime(block.start)}</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.dash}>–</Text>
+                        <TouchableOpacity
+                          style={[styles.timeButton, isOpen('end') && styles.timeButtonOpen]}
+                          onPress={() => setEditing(isOpen('end') ? null : { day, index, field: 'end' })}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.timeText}>{formatTime(block.end)}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.iconButton}
+                          onPress={() => {
+                            setDay(day, blocks.filter((_, i) => i !== index));
+                            setEditing(null);
+                          }}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons name="close" size={16} color={Polished.colors.textMuted} />
+                        </TouchableOpacity>
+                      </View>
+                      {toMinutes(block.end) - toMinutes(block.start) < appointmentMinutes && (
+                        <Text style={styles.problem}>Too short to book. You usually take {formatDuration(appointmentMinutes)}.</Text>
+                      )}
                     </View>
-                    {toMinutes(block.end) - toMinutes(block.start) < appointmentMinutes && (
-                      <Text style={styles.problem}>Too short to book. You usually take {formatDuration(appointmentMinutes)}.</Text>
-                    )}
-                    {isEditing && Platform.OS !== 'web' && (
-                      <DateTimePicker
-                        value={dateAtTime(block[editing.field])}
-                        mode="time"
-                        is24Hour={false}
-                        display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                        themeVariant="light"
-                        onChange={(_e, picked) => {
-                          if (Platform.OS !== 'ios') setEditing(null);
-                          if (picked) pickTime(day, index, editing.field, picked);
-                        }}
-                      />
-                    )}
-                  </View>
-                );
-              })}
-              {overlappingDay({ [day]: blocks }) && <Text style={styles.problem}>These hours overlap.</Text>}
+                  );
+                })}
+                {overlappingDay({ [day]: blocks }) && <Text style={styles.problem}>These hours overlap.</Text>}
+              </View>
+
+              <View style={styles.dayActions}>
+                <TouchableOpacity
+                  style={styles.iconButton}
+                  onPress={() => addBlock(day)}
+                  activeOpacity={0.8}
+                  accessibilityLabel={`Add ${day} hours`}
+                >
+                  <Ionicons name="add" size={20} color={Polished.colors.primary} />
+                </TouchableOpacity>
+                {hasBlocks && (
+                  <TouchableOpacity style={styles.iconButton} onPress={() => copyToAllDays(day)} activeOpacity={0.8}>
+                    <Ionicons name="copy-outline" size={17} color={Polished.colors.textMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
-            <View style={styles.dayActions}>
-              <TouchableOpacity
-                style={styles.iconButton}
-                onPress={() => addBlock(day)}
-                activeOpacity={0.8}
-                accessibilityLabel={`Add ${day} hours`}
-              >
-                <Ionicons name="add" size={20} color={Polished.colors.primary} />
-              </TouchableOpacity>
-              {hasBlocks && (
-                <TouchableOpacity style={styles.iconButton} onPress={() => copyToAllDays(day)} activeOpacity={0.8}>
-                  <Ionicons name="copy-outline" size={17} color={Polished.colors.textMuted} />
-                </TouchableOpacity>
-              )}
-            </View>
+            {/* Under the row, not inside it, because it needs the whole width. */}
+            {open && Platform.OS !== 'web' && (
+              <DateTimePicker
+                key={`${open.index}-${open.field}`}
+                value={dateAtTime(blocks[open.index][open.field])}
+                mode="time"
+                is24Hour={false}
+                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                themeVariant="light"
+                style={styles.picker}
+                onChange={(_e, picked) => {
+                  if (Platform.OS !== 'ios') setEditing(null);
+                  if (picked) pickTime(day, open.index, open.field, picked);
+                }}
+              />
+            )}
           </View>
         );
       })}
@@ -152,14 +159,9 @@ export default function ScheduleEditor({
 }
 
 const styles = StyleSheet.create({
-  day: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: Polished.spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Polished.colors.borderLight,
-    gap: Polished.spacing.md,
-  },
+  day: { paddingVertical: Polished.spacing.sm, borderBottomWidth: 1, borderBottomColor: Polished.colors.borderLight },
+  dayRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Polished.spacing.md },
+  picker: { alignSelf: 'center' }, // always 320 wide, so on small phones it needs the card's padding on both sides
   dayCircle: {
     width: 32,
     height: 32,
@@ -183,6 +185,7 @@ const styles = StyleSheet.create({
     borderColor: Polished.colors.border,
     backgroundColor: Polished.colors.background,
   },
+  timeButtonOpen: { borderColor: Polished.colors.primary },
   timeText: { ...Polished.typography.caption, color: Polished.colors.text, fontWeight: '500' },
   dash: { ...Polished.typography.caption, color: Polished.colors.textMuted },
   unavailable: { ...Polished.typography.caption, color: Polished.colors.textMuted, paddingVertical: 6 },

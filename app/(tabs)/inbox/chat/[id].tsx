@@ -28,7 +28,7 @@ export default function ChatScreen() {
     if (!user?.uid || !threadId) return;
     getUserName(otherParticipant(threadId, user.uid), "Chat").then(setOtherName);
     return onSnapshot(
-      query(collection(db, "threads", threadId, "messages"), orderBy("createdAt", "asc")),
+      query(collection(db, "threads", threadId, "messages"), orderBy("createdAt", "desc")),
       (snapshot) =>
         setMessages(
           snapshot.docs.map((d) => ({
@@ -47,6 +47,7 @@ export default function ChatScreen() {
     if (!text || !user?.uid || !threadId || sending || !checkWords([text])) return;
     setSending(true);
     setInput("");
+    listRef.current?.scrollToOffset({ offset: 0 });
     try {
       // Creates the thread on the first message, updates its preview after that.
       await setDoc(
@@ -57,7 +58,7 @@ export default function ChatScreen() {
       await addDoc(collection(db, "threads", threadId, "messages"), { text, senderId: user.uid, createdAt: serverTimestamp() });
     } catch (err: any) {
       console.error("Send message error:", err);
-      setInput(text); // put the text back so it isn't lost
+      setInput((typed) => [text, typed].filter(Boolean).join("\n")); // put the text back so it isn't lost
       // The rules refuse this if either person blocked the other.
       if (err.code === "permission-denied") Alert.alert("Couldn’t send", `You can’t message ${otherName}.`);
       else Alert.alert("Couldn’t send", "Please check your connection and try again.");
@@ -74,7 +75,6 @@ export default function ChatScreen() {
     <KeyboardAvoidingView
       style={[ui.screen, { paddingTop: 56 }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
       <View style={{ paddingHorizontal: Polished.spacing.lg }}>
         <BackHeader title={otherName} right={<SafetyMenu who={other} name={otherName} from="chat" refId={threadId} />} />
@@ -82,9 +82,9 @@ export default function ChatScreen() {
       <FlatList
         ref={listRef}
         data={messages}
+        inverted // newest at the bottom, and that's where it opens
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: Polished.spacing.lg }}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+        contentContainerStyle={styles.messages}
         ListEmptyComponent={<Text style={[ui.body, styles.empty]}>No messages yet. Say hi!</Text>}
         renderItem={({ item }) => {
           const isMe = item.senderId === user.uid;
@@ -108,7 +108,6 @@ export default function ChatScreen() {
           onChangeText={setInput}
           multiline
           maxLength={2000}
-          editable={!sending}
         />
         <TouchableOpacity style={[styles.send, !canSend && { opacity: 0.5 }]} onPress={sendMessage} disabled={!canSend}>
           {sending ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="send" size={20} color="#fff" />}
@@ -120,6 +119,8 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Upside down like the list, so "end" puts a short chat at the top.
+  messages: { padding: Polished.spacing.lg, flexGrow: 1, justifyContent: "flex-end" },
   empty: { textAlign: "center", paddingVertical: Polished.spacing.xxl },
   bubble: {
     maxWidth: "80%",

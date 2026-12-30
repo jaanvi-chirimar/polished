@@ -135,6 +135,8 @@ test('a reviewer can try the rest: answer a request, message, review, report and
   assert.equal((await read('appointments/samplerequest')).status, 'confirmed');
 
   await ok(addDoc(collection(db, 'threads/reviewer_sampleartist/messages'), { text: 'hi', senderId: 'reviewer', createdAt: serverTimestamp() }));
+  // The review form only shows once the app has seen there's no review yet.
+  await ok(getDoc(doc(db, 'reviews/samplepast')));
   await ok(setDoc(doc(db, 'reviews/samplepast'), { techId: 'sampleartist', clientId: 'reviewer', appointmentId: 'samplepast', rating: 4, comment: 'Nice', createdAt: serverTimestamp() }));
   await ok(sendReport({ by: 'reviewer', about: 'sampleartist', from: 'chat', refId: 'reviewer_sampleartist', reason: 'Something else', details: '' }));
   await ok(updateDoc(doc(db, 'users/reviewer'), { firstName: 'Pat', roles: ['user'] }));
