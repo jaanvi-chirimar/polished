@@ -78,14 +78,20 @@ export default function BookingsScreen() {
           stickySectionHeadersEnabled={false}
           showsVerticalScrollIndicator={false}
           renderSectionHeader={({ section }) => <Text style={[ui.subtitle, styles.sectionTitle]}>{section.title}</Text>}
-          renderItem={({ item }) => <BookingCard appt={item} status={statusText(item, side, now)} />}
+          renderItem={({ item }) => (
+            <BookingCard
+              appt={item}
+              status={statusText(item, side, now)}
+              hint={side === "client" && currentStatus(item, now) === "confirmed" && item.dateTime > now ? "Tap for the address and how to pay" : undefined}
+            />
+          )}
         />
       )}
     </View>
   );
 }
 
-function BookingCard({ appt, status }: { appt: Appointment; status: StatusText }) {
+function BookingCard({ appt, status, hint = status.text }: { appt: Appointment; status: StatusText; hint?: string }) {
   const picked = [appt.appointmentType, describeSelections(appt)].filter(Boolean).join(" · ");
   return (
     <TouchableOpacity
@@ -100,7 +106,7 @@ function BookingCard({ appt, status }: { appt: Appointment; status: StatusText }
         <Text style={[ui.caption, styles.status, status.tone !== "muted" && { color: status.tone === "good" ? Polished.colors.success : Polished.colors.primary }]}>
           {status.title}
         </Text>
-        {status.text ? <Text style={ui.muted} numberOfLines={2}>{status.text}</Text> : null}
+        {hint ? <Text style={ui.muted} numberOfLines={2}>{hint}</Text> : null}
       </View>
       <Ionicons name="chevron-forward" size={18} color={Polished.colors.textMuted} />
     </TouchableOpacity>

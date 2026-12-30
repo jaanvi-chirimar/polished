@@ -74,7 +74,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 - **Chat thread IDs** are the two user IDs sorted and joined with `_`, so both people always open the same thread.
 - **Becoming an artist needs approval.** Everyone starts as a customer in `/setup`. People who do nails apply in `/apply` (3+ photos and a short description). An admin approves or declines in `/admin`, and a decline includes a reason so they can fix it and send it again. Once approved, finishing `/artist-setup` adds the `"nailTech"` role, which puts them in the artist list. The rules refuse that role without an approved application. Artists from before this keep theirs.
 - **Blocking works both ways.** A block is a private doc at `blocks/{by_who}`. The rules check it on every message and booking request, whoever made it. It also ends anything open or upcoming between the two people. The other person only sees "You can't message them".
-- **Reports go to the admins.** Admins can only read a chat if someone in it reported it. An admin can't close a report about themselves.
+- **Reports go to the admins.** Admins can only read a chat if someone in it reported it, and only see a booking if someone in it reported it or marked a no-show. They never see its address in the app. An admin can't close a report about themselves.
 - **No-shows are private.** Either person can mark one after a confirmed booking starts. Only they and the admins see it.
 - **Suspending.** `suspended/{uid}` makes the rules refuse anything they send. `functions/` then disables their sign-in, takes artists off the list and ends their bookings. An open app can stay signed in for up to an hour, but nothing it sends goes through.
 - **Deleting an account needs `functions/`,** because it touches other people's bookings and chats. Past bookings stay for the other person without the name, notes, photos or address. Reports stay, and so do chats someone reported.
@@ -100,6 +100,7 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `blocks/{by_who}` | `by`, `who`. Only the blocker can read it. |
 | `reports/{id}` | `by`, `about`, `from` (profile / chat / booking / review), `refId`, `reason`, `details`, `status` (open / done). Only admins can read it. |
 | `reportedChats/{a_b}` | `by`. Lets admins read that chat. |
+| `reportedBookings/{appointmentId}` | `by`. Lets admins see that booking. A no-show does the same. |
 | `noShows/{appointmentId_by}` | `appointmentId`, `by`, `who` |
 | `suspended/{uid}` | `by`, `wasArtist` (so undoing it puts them back on the list) |
 | `admins/{uid}` | Empty doc. Having one makes you an admin. Only added in the Firebase console. |
@@ -115,11 +116,8 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 - The weekly limit is only checked when the tech accepts, and they can go over it. Customers aren't told a week is full.
 - Calendar events aren't updated if a booking is cancelled later.
 - Bookings accepted before `busy` times existed don't block anything.
-- Artist approval and the booking rules are only enforced once `firestore.rules` is published.
-- Delete account and suspending someone's sign-in don't work until `functions/` is deployed. Apple requires delete account, so deploy before submitting.
 - The help, terms and privacy links in the app don't open until `site/` is published.
-- The App Review sign-in doesn't work until `functions/` is deployed with its password.
-- No notifications until there's an Expo project ID in `app.json` and `functions/` is deployed (Blaze plan).
+- No notifications until there's an Expo project ID in `app.json` and an Apple push key.
 
 ---
 
@@ -131,7 +129,7 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 - **Test with a non-Cornell account:** add the email to `DEMO_EMAILS` in `app/auth.tsx`, and to `allowed()` in both rules files.
 - **Run the tests:** `npm test`. `tests/booking.test.mjs` checks deadlines and open times, and `tests/words.test.mjs` the word filter. The rest run on local emulators (needs Java): who can do what (`rules.test.mjs`), the app's real booking code as different people (`booking-flow.test.mjs`), blocking, reports and no-shows (`safety.test.mjs`), notifications (`functions/jobs.test.js`), deleting and suspending accounts (`functions/accounts.test.js`), and the login for Apple's reviewers (`functions/review.test.js`). None of them touch real data.
 - **Publish `site/`:** `npx firebase-tools deploy --only hosting --project <project id>`. If the app starts collecting or sharing something new, update `site/privacy.html` too.
-- **Deploy `functions/`:** `cd functions && npm install`, then `npx firebase-tools deploy --only functions`.
-- **Set the App Review password:** `npx firebase-tools functions:secrets:set REVIEW_PASSWORD`, before deploying `functions/` the first time. Use 16 or more random characters, or it won't work. To change it, run it again and deploy again. The function also needs permission to sign people in: in Google Cloud, under IAM & Admin → Service Accounts, open the "Compute Engine default service account", and on its Permissions tab give that same account the "Service Account Token Creator" role. Do it on that one account, not the whole project.
+- **Deploy `functions/`:** `cd functions && npm install`, then from the project folder `npx firebase-tools@latest deploy --only functions --project <project id>`. If it asks how long to keep container images, 1 day is fine and keeps storage free.
+- **Set the App Review password:** `npx firebase-tools@latest functions:secrets:set REVIEW_PASSWORD --project <project id>`, before deploying `functions/` the first time. Use 16 or more random characters, or it won't work. To change it, run it again and deploy again. The function also needs permission to sign people in: in Google Cloud, under IAM & Admin → Service Accounts, open the "Compute Engine default service account", and on its Permissions tab give that same account the "Service Account Token Creator" role. Do it on that one account, not the whole project.
 - **Make someone an admin:** in the Firebase console, add a doc to `admins` whose ID is their user ID (Authentication → Users). They need to reopen the app.
 - **Make someone a tech by hand:** in the Firebase console, add `"nailTech"` to their `roles`.

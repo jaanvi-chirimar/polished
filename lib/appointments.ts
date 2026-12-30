@@ -150,6 +150,12 @@ export function subscribeToAppointment(id: string, uid: string, onChange: (appoi
   );
 }
 
+/** For admins, who can only open a booking that was reported or marked as a no-show. Null if it's gone. */
+export async function fetchFlaggedBooking(id: string): Promise<Appointment | null> {
+  const snap = await getDocFromServer(appointmentRef(id));
+  return snap.exists() ? toAppointment(id, snap.data()) : null;
+}
+
 /** Live times an artist is booked or held. */
 export function subscribeToBusy(techId: string, onChange: (busy: Busy[]) => void) {
   return onSnapshot(

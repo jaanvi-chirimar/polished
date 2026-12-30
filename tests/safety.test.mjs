@@ -9,10 +9,10 @@ import { after, before, beforeEach, test } from 'node:test';
 import './app.mjs';
 
 const { signInAs } = await import('./firebase.mjs');
-const { requestBooking } = await import('../lib/appointments.ts');
+const { fetchDetails, fetchFlaggedBooking, requestBooking } = await import('../lib/appointments.ts');
 const {
   blockPerson, deleteReview, fetchReportedChat, finishReport, markNoShow, sendReport, subscribeToBlocks, subscribeToMyNoShow,
-  subscribeToNoShowCounts, subscribeToReports, suspendPerson, unblockPerson, undoNoShow, unsuspendPerson,
+  subscribeToNoShows, subscribeToReports, suspendPerson, unblockPerson, undoNoShow, unsuspendPerson,
 } = await import('../lib/safety.ts');
 
 setLogLevel('silent');
@@ -181,7 +181,54 @@ test('admins can read a reported chat, and no other', async () => {
   await no(fetchReportedChat('cleo_tia'));
 });
 
-test('either person can mark a no-show once it has started; the other can’t see it, admins count it', async () => {
+test('admins can see a reported booking without the address, and no other', async () => {
+  await seed({
+    'appointments/asked': booking({ note: 'Short please' }),
+    'appointments/beas': booking({ clientId: 'bea' }),
+    'details/past': { techId: 'tia', address: '1 Main St', payment: 'Venmo' },
+  });
+  phone('boss');
+  for (const id of ['asked', 'past', 'beas']) await no(fetchFlaggedBooking(id));
+
+  for (const [who, about, id] of [['cleo', 'tia', 'asked'], ['tia', 'cleo', 'past']]) {
+    phone(who);
+    await sendReport(report({ by: who, about, from: 'booking', refId: id }));
+  }
+  phone('boss');
+  const found = await fetchFlaggedBooking('asked');
+  assert.deepEqual([found.clientId, found.techId, found.note], ['cleo', 'tia', 'Short please']);
+  assert.equal((await fetchFlaggedBooking('past')).status, 'confirmed');
+  await no(fetchDetails('past'));
+  await no(fetchFlaggedBooking('beas'));
+  await no(getDocs(collection(db('boss'), 'appointments')));
+  await no(updateDoc(doc(db('boss'), 'appointments/asked'), { status: 'cancelled' }));
+  phone('bea');
+  await no(fetchFlaggedBooking('asked')); // it doesn’t open up to anyone else
+});
+
+test('a booking can only be reported by someone in it, about the other person', async () => {
+  phone('bea');
+  await no(sendReport(report({ by: 'bea', from: 'booking', refId: 'past' })));
+  await no(setDoc(doc(db('bea'), 'reportedBookings/past'), { by: 'bea', createdAt: serverTimestamp() }));
+  await no(setDoc(doc(db('boss'), 'reportedBookings/past'), { by: 'boss', createdAt: serverTimestamp() })); // admins can’t open one themselves
+  phone('cleo');
+  await no(sendReport(report({ about: 'bea', from: 'booking', refId: 'past' })));
+});
+
+for (const [who, other] of [['tia', 'cleo'], ['cleo', 'tia']]) {
+  test(`when ${who} marks a no-show, admins can see that booking until it’s undone`, async () => {
+    phone(who);
+    await markNoShow('past', who, other);
+    phone('boss');
+    assert.equal((await fetchFlaggedBooking('past')).clientId, 'cleo');
+    phone(who);
+    await undoNoShow('past', who);
+    phone('boss');
+    await no(fetchFlaggedBooking('past'));
+  });
+}
+
+test('either person can mark a no-show once it has started; the other can’t see it, admins can', async () => {
   phone('tia');
   await markNoShow('past', 'tia', 'cleo');
   assert.equal(await first((done) => subscribeToMyNoShow('past', 'tia', done)), true);
@@ -193,7 +240,7 @@ test('either person can mark a no-show once it has started; the other can’t se
   await no(deleteDoc(doc(db('cleo'), 'noShows/past_tia')));
 
   phone('boss');
-  assert.deepEqual(await first(subscribeToNoShowCounts), new Map([['cleo', 1], ['tia', 1]]));
+  assert.deepEqual(await first(subscribeToNoShows), new Map([['cleo', ['past']], ['tia', ['past']]]));
   phone('tia');
   await undoNoShow('past', 'tia');
   assert.equal(await raw('noShows/past_tia'), undefined);

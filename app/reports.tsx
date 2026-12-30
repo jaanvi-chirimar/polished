@@ -1,9 +1,11 @@
+import BookingTerms from '@/components/BookingTerms';
 import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/firebase/config';
+import { Appointment, describeSelections, fetchFlaggedBooking, NO_PRICE, priceText } from '@/lib/appointments';
 import {
-  ChatLine, deleteReview, fetchReportedChat, finishReport, Report, subscribeToNoShowCounts, subscribeToReports, subscribeToSuspended,
+  ChatLine, deleteReview, fetchReportedChat, finishReport, Report, subscribeToNoShows, subscribeToReports, subscribeToSuspended,
   suspendPerson, unsuspendPerson,
 } from '@/lib/safety';
 import { getUserName } from '@/lib/utils';
@@ -38,7 +40,7 @@ export default function ReportsScreen() {
   const { isAdmin } = useAuth();
   const [tab, setTab] = useState<(typeof TABS)[number]>('New');
   const [loaded, setLoaded] = useState<{ tab: string; reports: Report[]; failed?: boolean } | null>(null);
-  const [noShows, setNoShows] = useState<Map<string, number>>(new Map());
+  const [noShows, setNoShows] = useState<Map<string, string[]>>(new Map());
   const [suspended, setSuspended] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -49,11 +51,11 @@ export default function ReportsScreen() {
       () => setLoaded({ tab, reports: [], failed: true })
     );
   }, [isAdmin, tab]);
-  useEffect(() => (isAdmin ? subscribeToNoShowCounts(setNoShows) : undefined), [isAdmin]);
+  useEffect(() => (isAdmin ? subscribeToNoShows(setNoShows) : undefined), [isAdmin]);
   useEffect(() => (isAdmin ? subscribeToSuspended(setSuspended) : undefined), [isAdmin]);
 
   const current = loaded?.tab === tab ? loaded : null;
-  const people = [...noShows].sort((a, b) => b[1] - a[1]);
+  const people = [...noShows].sort((a, b) => b[1].length - a[1].length);
   const list = { contentContainerStyle: { paddingBottom: insets.bottom + Polished.spacing.xxl }, showsVerticalScrollIndicator: false };
 
   return (
@@ -74,7 +76,7 @@ export default function ReportsScreen() {
                 {...list}
                 data={people}
                 keyExtractor={([uid]) => uid}
-                renderItem={({ item: [uid, count] }) => <NoShowCard uid={uid} count={count} suspended={suspended.has(uid)} />}
+                renderItem={({ item: [uid, bookings] }) => <NoShowCard uid={uid} bookings={bookings} suspended={suspended.has(uid)} />}
               />
             )
           ) : !current ? (
@@ -89,7 +91,7 @@ export default function ReportsScreen() {
               data={current.reports}
               keyExtractor={(r) => r.id}
               renderItem={({ item }) => (
-                <ReportCard report={item} open={tab === 'New'} noShows={noShows.get(item.about) ?? 0} suspended={suspended.has(item.about)} />
+                <ReportCard report={item} open={tab === 'New'} noShows={noShows.get(item.about)?.length ?? 0} suspended={suspended.has(item.about)} />
               )}
             />
           )}
@@ -106,6 +108,7 @@ function ReportCard({ report, open, noShows, suspended }: { report: Report; open
   const byName = useName(by);
   const [chat, setChat] = useState<ChatLine[] | null>(null);
   const [review, setReview] = useState<string | null | undefined>(undefined);
+  const [showBooking, setShowBooking] = useState(false);
   const aboutMe = about === user?.uid;
 
   useEffect(() => {
@@ -144,9 +147,11 @@ function ReportCard({ report, open, noShows, suspended }: { report: Report; open
         </Text>
       ))}
       {chat?.length === 0 && <Text style={ui.muted}>No messages.</Text>}
+      {showBooking && <FlaggedBooking id={refId} />}
 
       <View style={styles.buttons}>
         {from === 'chat' && !chat && <Button small variant="secondary" title="Read the chat" onPress={() => run(fetchReportedChat(refId).then(setChat))} />}
+        {from === 'booking' && !showBooking && <Button small variant="secondary" title="See the booking" onPress={() => setShowBooking(true)} />}
         {from === 'profile' && <Button small variant="secondary" title="Open profile" onPress={() => router.push({ pathname: '/tech/[id]', params: { id: about } })} />}
         {review && !aboutMe && <Button small variant="dangerOutline" title="Delete review" onPress={handleDeleteReview} />}
         {!aboutMe && <SuspendButton uid={about} name={aboutName} suspended={suspended} />}
@@ -157,16 +162,68 @@ function ReportCard({ report, open, noShows, suspended }: { report: Report; open
   );
 }
 
-function NoShowCard({ uid, count, suspended }: { uid: string; count: number; suspended: boolean }) {
+const STATUS = {
+  pending: 'Waiting for an answer', countered: 'Waiting for an answer to a suggested change', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled', expired: 'Ran out of time',
+};
+
+/** A booking someone reported or marked as a no-show. Admins can't open any other, or see the address. */
+function FlaggedBooking({ id }: { id: string }) {
+  const [booking, setBooking] = useState<Appointment | null | undefined>(undefined);
+  useEffect(() => {
+    let mounted = true;
+    fetchFlaggedBooking(id)
+      .then((b) => { if (mounted) setBooking(b); })
+      .catch((error) => {
+        console.error('Booking error:', error);
+        if (mounted) setBooking(null);
+      });
+    return () => { mounted = false; };
+  }, [id]);
+
+  if (booking === undefined) return <Text style={ui.muted}>Loading the booking…</Text>;
+  if (booking === null) return <Text style={ui.muted}>Couldn’t open this booking.</Text>;
+  return <BookingInfo booking={booking} />;
+}
+
+function BookingInfo({ booking }: { booking: Appointment }) {
+  const { clientId, techId, status, closedBy, closeReason, note, altTimeRequest, offer } = booking;
+  const customer = useName(clientId);
+  const artist = useName(techId);
+  return (
+    <View style={styles.booking}>
+      <Text style={[ui.body, { fontWeight: '600' }]}>{customer} booked {artist}</Text>
+      <Text style={ui.caption}>
+        {STATUS[status]}
+        {closedBy ? ` by ${closedBy === 'tech' ? artist : customer}` : ''}
+        {closeReason ? `: “${closeReason}”` : ''}
+      </Text>
+      <BookingTerms
+        dateTime={booking.dateTime}
+        duration={booking.duration}
+        service={[booking.appointmentType, describeSelections(booking)].filter(Boolean).join(' · ')}
+        price={priceText(booking) === NO_PRICE ? 'No price set' : priceText(booking)}
+      />
+      {note ? <Text style={ui.body}>{customer}: “{note}”</Text> : null}
+      {altTimeRequest ? <Text style={ui.body}>Other times that work: {altTimeRequest}</Text> : null}
+      {offer?.message ? <Text style={ui.body}>{artist}: “{offer.message}”</Text> : null}
+    </View>
+  );
+}
+
+function NoShowCard({ uid, bookings, suspended }: { uid: string; bookings: string[]; suspended: boolean }) {
   const { user } = useAuth();
   const name = useName(uid);
+  const [open, setOpen] = useState(false);
+  const count = bookings.length;
   return (
-    <View style={[ui.card, ui.row, { marginBottom: Polished.spacing.md }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={ui.subtitle}>{name}</Text>
-        <Text style={ui.caption}>{count === 1 ? 'Marked once' : `Marked ${count} times`}</Text>
+    <View style={[ui.card, styles.card]}>
+      <Text style={ui.subtitle}>{name}</Text>
+      <Text style={ui.caption}>{count === 1 ? 'Marked once' : `Marked ${count} times`}</Text>
+      {open && bookings.map((id) => <FlaggedBooking key={id} id={id} />)}
+      <View style={styles.buttons}>
+        <Button small variant="secondary" title={open ? 'Hide' : count === 1 ? 'See the booking' : 'See the bookings'} onPress={() => setOpen(!open)} />
+        {uid !== user?.uid && <SuspendButton uid={uid} name={name} suspended={suspended} />}
       </View>
-      {uid !== user?.uid && <SuspendButton uid={uid} name={name} suspended={suspended} />}
     </View>
   );
 }
@@ -189,5 +246,6 @@ function SuspendButton({ uid, name, suspended }: { uid: string; name: string; su
 
 const styles = StyleSheet.create({
   card: { gap: Polished.spacing.sm, marginBottom: Polished.spacing.lg },
+  booking: { gap: 4, paddingTop: Polished.spacing.md, borderTopWidth: 1, borderTopColor: Polished.colors.border },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: Polished.spacing.sm, marginTop: Polished.spacing.sm },
 });

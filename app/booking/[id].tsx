@@ -1,3 +1,4 @@
+import BookingTerms from '@/components/BookingTerms';
 import FormScroll from '@/components/FormScroll';
 import PhotoRow from '@/components/PhotoRow';
 import SafetyMenu from '@/components/SafetyMenu';
@@ -10,13 +11,13 @@ import {
   acceptOffer, Appointment, BookingError, closeBooking, describeSelections, Details, fetchDetails, markInCalendar,
   NO_PRICE, priceText, subscribeToAppointment,
 } from '@/lib/appointments';
-import { currentStatus, formatDuration, needsCancelReason } from '@/lib/booking';
+import { currentStatus, needsCancelReason } from '@/lib/booking';
 import { statusText } from '@/lib/bookingText';
 import { addAppointmentToCalendar } from '@/lib/calendar';
 import { checkWords } from '@/lib/checkWords';
 import { markNoShow, subscribeToMyNoShow, undoNoShow } from '@/lib/safety';
 import { useNow } from '@/lib/useNow';
-import { buildFullName, DELETED_ACCOUNT, formatDateTime, getThreadId } from '@/lib/utils';
+import { buildFullName, DELETED_ACCOUNT, getThreadId } from '@/lib/utils';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
@@ -103,7 +104,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
       {offered && (
         <View style={[ui.card, styles.gap, styles.highlight]}>
           <Text style={ui.label}>{as === 'client' ? 'The suggestion' : 'What you suggested'}</Text>
-          <Terms
+          <BookingTerms
             dateTime={offered.dateTime}
             duration={offered.duration}
             service={[offered.appointmentType, offered.tierName, appt.addOns?.includes('removal') && offered.appointmentType !== REMOVAL_ONLY && 'Gel removal'].filter(Boolean).join(' · ')}
@@ -115,7 +116,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
 
       <View style={[ui.card, styles.gap]}>
         <Text style={ui.label}>{offered ? (as === 'client' ? 'What you asked for' : 'What they asked for') : `With ${appt.otherName}`}</Text>
-        <Terms
+        <BookingTerms
           dateTime={appt.dateTime}
           duration={appt.duration}
           service={[appt.appointmentType, describeSelections(appt)].filter(Boolean).join(' · ')}
@@ -169,7 +170,7 @@ function NoShow({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; u
 
   const mark = () => markNoShow(appt.id, uid, as === 'tech' ? appt.clientId : appt.techId).catch(showError);
   const confirm = () =>
-    Alert.alert(`${appt.otherName} didn’t show up?`, 'Only the Polished team sees this. We don’t tell them.', [
+    Alert.alert(`${appt.otherName} didn’t show up?`, `Only the Polished team sees this, and they’ll be able to see this booking. We don’t tell ${appt.otherName}.`, [
       { text: 'Go back', style: 'cancel' },
       { text: 'Yes', onPress: () => { mark(); } },
     ]);
@@ -186,26 +187,6 @@ function NoShow({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; u
           {marked ? 'Undo' : `${appt.otherName} didn’t show up`}
         </Text>
       </TouchableOpacity>
-    </View>
-  );
-}
-
-function Terms({ dateTime, duration, service, price }: { dateTime: Date; duration?: number; service: string; price: string }) {
-  return (
-    <View style={{ gap: 4 }}>
-      <Line icon="calendar-outline" text={formatDateTime(dateTime)} />
-      {duration ? <Line icon="time-outline" text={formatDuration(duration)} /> : null}
-      {service ? <Line icon="sparkles-outline" text={service} /> : null}
-      <Line icon="cash-outline" text={price} />
-    </View>
-  );
-}
-
-function Line({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
-  return (
-    <View style={[ui.row, { alignItems: 'flex-start' }]}>
-      <Ionicons name={icon} size={16} color={Polished.colors.textMuted} style={{ marginTop: 3 }} />
-      <Text style={[ui.body, { flex: 1 }]} selectable>{text}</Text>
     </View>
   );
 }
@@ -254,12 +235,16 @@ function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as:
 function WhereAndHowToPay({ appt, as, upcoming }: { appt: Appointment; as: 'client' | 'tech'; upcoming: boolean }) {
   const { userProfile } = useAuth();
   const [details, setDetails] = useState<Details | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     fetchDetails(appt.id)
       .then((d) => { if (mounted) setDetails(d); })
-      .catch((error) => console.error('Address error:', error));
+      .catch((error) => {
+        console.error('Address error:', error);
+        if (mounted) setFailed(true);
+      });
     return () => { mounted = false; };
   }, [appt.id]);
 
@@ -287,6 +272,7 @@ function WhereAndHowToPay({ appt, as, upcoming }: { appt: Appointment; as: 'clie
           ) : null}
         </View>
       )}
+      {failed && <Text style={[ui.body, styles.gap]}>Couldn’t load the address. Check your connection and open this booking again.</Text>}
       {upcoming &&
         (inCalendar ? (
           <View style={[ui.row, styles.gap, { gap: 4 }]}>

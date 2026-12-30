@@ -181,7 +181,16 @@ service cloud.firestore {
           || (iAmClient() && changed().hasOnly(['clientCalendarEventId']) && next().clientCalendarEventId == 'added');
       }
 
+      // Someone in it reported it, or marked the other person as a no-show.
+      function flagged() {
+        return exists(/databases/$(database)/documents/reportedBookings/$(id))
+          || exists(/databases/$(database)/documents/noShows/$(id + '_' + resource.data.clientId))
+          || exists(/databases/$(database)/documents/noShows/$(id + '_' + resource.data.techId));
+      }
+
       allow read: if isMe(resource.data.clientId) || isMe(resource.data.techId);
+      // Admins can't list bookings or open any other. The address is in details/, which they can't read.
+      allow get: if isAdmin() && flagged();
 
       // Customers request a future time with someone who is a nail artist, not themselves.
       allow create: if isMe(next().clientId)
@@ -374,6 +383,7 @@ service cloud.firestore {
           && r.from in ['profile', 'chat', 'booking', 'review']
           && r.refId is string && r.refId.size() <= 300
           && (r.from != 'chat' || r.refId.split('_').toSet() == [r.about, request.auth.uid].toSet())
+          && (r.from != 'booking' || peopleIn(r.refId) == [r.about, request.auth.uid].toSet())
           && r.reason is string && r.reason.size() > 0 && r.reason.size() <= 100
           && r.details is string && r.details.size() <= 1000
           && r.status == 'open'
@@ -388,6 +398,20 @@ service cloud.firestore {
         && request.resource.data.status == 'done'
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time;
+    }
+
+    function peopleIn(bookingId) {
+      let booking = get(/databases/$(database)/documents/appointments/$(bookingId)).data;
+      return [booking.clientId, booking.techId].toSet();
+    }
+
+    // Reporting a booking lets the admins see that booking.
+    match /reportedBookings/{bookingId} {
+      allow create, update: if allowed()
+        && request.auth.uid in peopleIn(bookingId)
+        && request.resource.data.keys().hasOnly(['by', 'createdAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.createdAt == request.time;
     }
 
     // Reporting a chat lets the admins read that chat, and stops it from being deleted with an account.

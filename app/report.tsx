@@ -65,7 +65,7 @@ export default function ReportScreen() {
           </TouchableOpacity>
         )}
         <Text style={ui.hint}>
-          {from === 'chat' ? `The Polished team will be able to read this chat. ` : ''}We don’t tell {name} who reported them. If you’re in danger, call 911.
+          {from === 'chat' ? 'The Polished team will be able to read this chat. ' : from === 'booking' ? 'The Polished team will be able to see this booking, but not the address. ' : ''}We don’t tell {name} who reported them. If you’re in danger, call 911.
         </Text>
         <Button title="Send report" loading={sending} disabled={!reason} onPress={handleSend} />
       </FormScroll>

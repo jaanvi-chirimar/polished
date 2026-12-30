@@ -4,6 +4,7 @@
  * - blocks/{by_who}: stops both people from messaging or booking each other. Only the blocker can see it.
  * - reports/{id}: only admins can read these.
  * - reportedChats/{threadId}: lets admins read that one chat. They can't read any other.
+ * - reportedBookings/{bookingId}: the same for a booking. A no-show also lets them see its booking. Never the address.
  * - noShows/{bookingId_by}: only whoever marked it and the admins can see it.
  * - suspended/{uid}: an admin removed this person. functions/ signs them out and hides them.
  */
@@ -62,6 +63,7 @@ export async function sendReport(report: NewReport) {
   const batch = writeBatch(db);
   batch.set(doc(collection(db, 'reports')), { ...report, details: report.details.trim(), status: 'open', createdAt: serverTimestamp() });
   if (report.from === 'chat') batch.set(doc(db, 'reportedChats', report.refId), { by: report.by, createdAt: serverTimestamp() });
+  if (report.from === 'booking') batch.set(doc(db, 'reportedBookings', report.refId), { by: report.by, createdAt: serverTimestamp() });
   await batch.commit();
 }
 
@@ -100,14 +102,14 @@ export function subscribeToReports(status: 'open' | 'done', onChange: (reports: 
 export const finishReport = (id: string, me: string) =>
   updateDoc(doc(db, 'reports', id), { status: 'done', reviewedBy: me, reviewedAt: serverTimestamp() });
 
-/** How many times each person was marked as a no-show, live. */
-export function subscribeToNoShowCounts(onChange: (counts: Map<string, number>) => void) {
+/** The bookings each person was marked as a no-show for, live. */
+export function subscribeToNoShows(onChange: (bookings: Map<string, string[]>) => void) {
   return onSnapshot(
     collection(db, 'noShows'),
     (snap) => {
-      const counts = new Map<string, number>();
-      snap.docs.forEach((d) => counts.set(d.data().who, (counts.get(d.data().who) ?? 0) + 1));
-      onChange(counts);
+      const bookings = new Map<string, string[]>();
+      snap.docs.forEach((d) => bookings.set(d.data().who, [...(bookings.get(d.data().who) ?? []), d.data().appointmentId]));
+      onChange(bookings);
     },
     (error) => console.error('No-shows listener:', error)
   );
