@@ -51,6 +51,8 @@ interface AuthContextType {
   loading: boolean;
   isTech: boolean;
   isCustomer: boolean;
+  /** Can review artist applications (has a document at admins/{uid}). */
+  isAdmin: boolean;
   /** Writes the profile to Firestore and updates it app-wide. Undefined fields are removed. */
   saveProfile: (profile: UserProfile) => Promise<void>;
   /** Re-reads the profile from Firestore (after something else wrote to it). */
@@ -63,6 +65,7 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   isTech: false,
   isCustomer: false,
+  isAdmin: false,
   saveProfile: async () => {},
   refreshProfile: async () => {},
 });
@@ -108,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [adminUid, setAdminUid] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (firebaseUser: User, fromServer = false) => {
     const ref = doc(db, 'users', firebaseUser.uid);
@@ -139,6 +143,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [loadProfile]);
 
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    getDoc(doc(db, 'admins', uid))
+      .then((snap) => setAdminUid(snap.exists() ? uid : null))
+      .catch(() => setAdminUid(null));
+  }, [uid]);
+
   const refreshProfile = useCallback(async () => {
     if (auth.currentUser) await loadProfile(auth.currentUser, true);
   }, [loadProfile]);
@@ -169,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isTech: roles.includes('nailTech'),
         isCustomer: roles.includes('user'),
+        isAdmin: !!uid && adminUid === uid,
         saveProfile,
         refreshProfile,
       }}

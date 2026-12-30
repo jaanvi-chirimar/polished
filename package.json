@@ -9,7 +9,9 @@
     "ios:fresh": "expo start -c --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:rules": "npx --yes firebase-tools@14 emulators:exec --project demo-polished --only firestore,storage \"node --test tests/rules.test.mjs\""
+    "test": "npm run test:logic && npm run test:rules",
+    "test:logic": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/booking.test.mjs",
+    "test:rules": "npx --yes firebase-tools@14 emulators:exec --project demo-polished --only firestore,storage \"node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rules.test.mjs tests/booking-flow.test.mjs functions/jobs.test.js\""
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -24,6 +26,7 @@
     "expo-image": "~58.0.19",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
+    "expo-notifications": "~58.1.12",
     "expo-router": "~58.1.1",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",

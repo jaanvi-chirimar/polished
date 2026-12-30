@@ -9,7 +9,7 @@ export const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 
 const DAYS_BY_JS_INDEX = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/** How long a booking lasts, including setup and cleanup. */
+/** How long a booking usually takes, including setup and cleanup. The artist sets the real length when they accept. */
 export const APPOINTMENT_MINUTES = 90;
 
 /**
@@ -40,6 +40,11 @@ function ithacaClock(date: Date): number {
 /** The day it is in Ithaca. */
 export function ithacaDay(date: Date = new Date()): Day {
   return new Date(ithacaClock(date)).toISOString().slice(0, 10);
+}
+
+/** The time on Ithaca clocks: "14:30". */
+export function ithacaHHMM(date: Date): string {
+  return new Date(ithacaClock(date)).toISOString().slice(11, 16);
 }
 
 /** The exact moment it's `hhmm` in Ithaca on `day`. */
@@ -121,8 +126,7 @@ export function generateSlots(blocks: TimeBlock[], stepMinutes = 30): string[] {
 }
 
 /** Times still open on `day`: long enough for an appointment, and not already past. */
-export function slotsOn(day: Day, schedule: Schedule | undefined): string[] {
-  const now = new Date();
+export function slotsOn(day: Day, schedule: Schedule | undefined, now = new Date()): string[] {
   return generateSlots(schedule?.[dayName(day)] ?? []).filter((slot) => ithacaTime(day, slot) > now);
 }
 

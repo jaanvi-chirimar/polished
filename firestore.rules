@@ -12,6 +12,8 @@ service cloud.firestore {
             || request.auth.token.email == 'polish.app12@gmail.com');
     }
     function isMe(uid) { return allowed() && request.auth.uid == uid; }
+    // Admins are added by hand in the Firebase console: a document at admins/{their user ID}.
+    function isAdmin() { return allowed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     // Profiles: any Cornell user can read them. Only you can edit yours.
@@ -24,44 +26,212 @@ service cloud.firestore {
         return request.resource.data.roles is list
           && request.resource.data.roles.toSet().hasOnly(['user', 'nailTech']);
       }
+      // Becoming a nail artist needs an approved application.
+      function mayBeArtist() {
+        return !('nailTech' in request.resource.data.roles)
+          || get(/databases/$(database)/documents/applications/$(uid)).data.status == 'approved';
+      }
 
       allow read: if allowed();
       allow create: if isMe(uid)
         && request.resource.data.keys().hasOnly(profileFields())
-        && validRoles();
+        && validRoles()
+        && mayBeArtist();
       // Older profiles stored an email and calendar tokens. Those can only be removed.
       allow update: if isMe(uid)
         && changed().hasOnly(profileFields().concat(['email', 'googleCalendar']))
         && !request.resource.data.keys().hasAny(['email', 'googleCalendar'])
-        && (!changed().hasAny(['roles']) || validRoles());
+        && (!changed().hasAny(['roles'])
+            || (validRoles() && ('nailTech' in resource.data.get('roles', []) || mayBeArtist())));
     }
 
-    // Bookings: only the customer and the artist can see one.
+    // Bookings: only the customer and the artist can see one. lib/appointments.ts has the matching app code.
+    // request → accept, or suggest a change (held 24 hours) → accept. Either person can end it along the way.
     match /appointments/{id} {
+      function old() { return resource.data; }
+      function next() { return request.resource.data; }
+      function iAmTech() { return isMe(resource.data.techId); }
+      function iAmClient() { return isMe(resource.data.clientId); }
+      function text(value, max) { return value is string && value.size() <= max; }
+      function minutes(value) { return value is int && value >= 15 && value <= 480; }
+
+      function waiting() {
+        return old().get('status', 'pending') == 'pending'
+          && old().dateTime > request.time
+          && old().get('createdAt', request.time) + duration.value(48, 'h') > request.time;
+      }
+      function offerOpen() {
+        return old().status == 'countered'
+          && old().offer.dateTime > request.time
+          && old().offer.sentAt + duration.value(24, 'h') > request.time;
+      }
+
+      // The time is blocked in busy/{id}: held while the customer decides, or booked.
+      function blocks(start, length, held) {
+        let busy = getAfter(/databases/$(database)/documents/busy/$(id)).data;
+        return busy.techId == old().techId
+          && busy.start == start
+          && busy.end == start + duration.value(length, 'm')
+          && ('heldAt' in busy) == held;
+      }
+      function frees() { return !existsAfter(/databases/$(database)/documents/busy/$(id)); }
+      function hasDetails() { return existsAfter(/databases/$(database)/documents/details/$(id)); }
+
+      // The saved name and prices have to be the artist's real ones.
+      function realPrices() {
+        let tech = get(/databases/$(database)/documents/users/$(next().techId)).data;
+        return 'nailTech' in tech.roles
+          && (next().keys().hasAll(['pricingTier', 'tierName', 'tierPrice'])
+            ? (tech.nailTechProfile.pricingTiers[next().pricingTier].enabled == true
+              && tech.nailTechProfile.pricingTiers[next().pricingTier].name == next().tierName
+              && tech.nailTechProfile.pricingTiers[next().pricingTier].price == next().tierPrice)
+            : !next().keys().hasAny(['pricingTier', 'tierName', 'tierPrice']))
+          && (next().keys().hasAny(['addOns', 'removalPrice'])
+            ? (next().addOns == ['removal']
+              && tech.nailTechProfile.removalAddOn.enabled == true
+              && tech.nailTechProfile.removalAddOn.price == next().removalPrice)
+            : true);
+      }
+
+      function accepts() {
+        return iAmTech() && waiting()
+          && changed().hasOnly(['status', 'duration'])
+          && next().status == 'confirmed'
+          && minutes(next().duration)
+          && blocks(old().dateTime, next().duration, false)
+          && hasDetails();
+      }
+      function suggests() {
+        let offer = next().offer;
+        return iAmTech() && waiting()
+          && changed().hasOnly(['status', 'offer'])
+          && next().status == 'countered'
+          && offer.keys().hasOnly(['dateTime', 'duration', 'appointmentType', 'tierName', 'price', 'message', 'sentAt'])
+          && offer.dateTime > request.time
+          && minutes(offer.duration)
+          && text(offer.appointmentType, 50)
+          && text(offer.tierName, 100)
+          && (offer.price == null || (offer.price is number && offer.price >= 0 && offer.price <= 1000))
+          && text(offer.message, 500)
+          && offer.sentAt == request.time
+          && blocks(offer.dateTime, offer.duration, true)
+          && hasDetails();
+      }
+      function acceptsOffer() {
+        let offer = old().offer;
+        return iAmClient() && offerOpen()
+          && changed().hasOnly(['status', 'dateTime', 'duration', 'appointmentType', 'tierName', 'price'])
+          && next().status == 'confirmed'
+          && next().dateTime == offer.dateTime
+          && next().duration == offer.duration
+          && next().appointmentType == offer.appointmentType
+          && next().tierName == offer.tierName
+          && next().price == offer.price
+          && blocks(offer.dateTime, offer.duration, false);
+      }
+      function closesAs(status, by) {
+        return changed().hasOnly(['status', 'closedBy', 'closeReason'])
+          && next().status == status
+          && next().closedBy == by
+          && text(next().closeReason, 500);
+      }
+      // The artist says no, or takes back a suggestion.
+      function declines() {
+        return iAmTech() && closesAs('declined', 'tech')
+          && (old().get('status', 'pending') == 'pending' || (old().status == 'countered' && frees()));
+      }
+      // The customer takes back a request, or says no to a suggestion.
+      function withdraws() {
+        return iAmClient() && closesAs('cancelled', 'client')
+          && (old().get('status', 'pending') == 'pending' || (old().status == 'countered' && frees()));
+      }
+      // Either person, before it starts. Within 24 hours it needs a reason.
+      function cancels() {
+        return ((iAmTech() && closesAs('cancelled', 'tech')) || (iAmClient() && closesAs('cancelled', 'client')))
+          && old().status == 'confirmed'
+          && old().dateTime > request.time
+          && (old().dateTime >= request.time + duration.value(24, 'h') || next().closeReason.size() > 0)
+          && frees();
+      }
+      // An artist clearing a hold that ran out, to use the time for someone else.
+      function clearsHold() {
+        return iAmTech() && old().status == 'countered' && !offerOpen()
+          && changed().hasOnly(['status']) && next().status == 'expired' && frees();
+      }
+      function marksCalendar() {
+        return (iAmTech() && changed().hasOnly(['techCalendarEventId']) && next().techCalendarEventId == 'added')
+          || (iAmClient() && changed().hasOnly(['clientCalendarEventId']) && next().clientCalendarEventId == 'added');
+      }
+
       allow read: if isMe(resource.data.clientId) || isMe(resource.data.techId);
 
       // Customers request a future time with someone who is a nail artist, not themselves.
-      allow create: if isMe(request.resource.data.clientId)
-        && request.resource.data.keys().hasOnly(['techId', 'clientId', 'dateTime', 'note', 'status',
+      allow create: if isMe(next().clientId)
+        && next().keys().hasOnly(['techId', 'clientId', 'dateTime', 'note', 'status',
              'appointmentType', 'pricingTier', 'tierName', 'tierPrice', 'altTimeRequest', 'addOns',
              'removalPrice', 'createdAt'])
-        && request.resource.data.techId != request.auth.uid
-        && request.resource.data.status == 'pending'
-        && request.resource.data.dateTime > request.time
-        && 'nailTech' in get(/databases/$(database)/documents/users/$(request.resource.data.techId)).data.roles;
+        && next().techId != request.auth.uid
+        && next().status == 'pending'
+        && next().dateTime > request.time
+        && next().createdAt == request.time
+        && text(next().note, 1000)
+        && text(next().get('altTimeRequest', ''), 500)
+        && text(next().appointmentType, 50)
+        && realPrices();
 
-      // The artist answers a pending request once. Each person can mark it as added to their calendar.
-      allow update: if (isMe(resource.data.techId)
-            && changed().hasOnly(['status'])
-            && resource.data.get('status', 'pending') == 'pending'
-            && resource.data.dateTime > request.time
-            && request.resource.data.status in ['confirmed', 'declined'])
-        || (isMe(resource.data.techId)
-            && changed().hasOnly(['techCalendarEventId'])
-            && request.resource.data.techCalendarEventId == 'added')
-        || (isMe(resource.data.clientId)
-            && changed().hasOnly(['clientCalendarEventId'])
-            && request.resource.data.clientCalendarEventId == 'added');
+      // Only checks the step being taken. Firebase refuses a save that needs more than 1,000 checks.
+      function validStep(from, to) {
+        return to == from ? marksCalendar()
+          : to == 'confirmed' ? (from == 'countered' ? acceptsOffer() : accepts())
+          : to == 'countered' ? suggests()
+          : to == 'declined' ? declines()
+          : to == 'cancelled' ? (from == 'confirmed' ? cancels() : withdraws())
+          : to == 'expired' && clearsHold();
+      }
+      allow update: if validStep(old().get('status', 'pending'), next().get('status', 'pending'));
+    }
+
+    // Times an artist is booked or held. Any Cornell user can read these to see what's open,
+    // so they say when, never who. Each has the same ID as its booking and only changes along with it.
+    match /busy/{id} {
+      function booking() { return getAfter(/databases/$(database)/documents/appointments/$(id)).data; }
+
+      allow read: if allowed();
+      allow create: if isMe(request.resource.data.techId)
+        && request.resource.data.keys().hasOnly(['techId', 'start', 'end', 'heldAt'])
+        && request.resource.data.get('heldAt', request.time) == request.time
+        && booking().techId == request.auth.uid
+        && booking().status == ('heldAt' in request.resource.data ? 'countered' : 'confirmed');
+      allow update: if allowed()
+        && changed().hasOnly(['heldAt']) && !('heldAt' in request.resource.data)
+        && booking().clientId == request.auth.uid
+        && booking().status == 'confirmed';
+      allow delete: if allowed()
+        && request.auth.uid in [booking().techId, booking().clientId]
+        && !(booking().status in ['confirmed', 'countered']);
+    }
+
+    // The address and how to pay. The customer can only see it while the booking is confirmed.
+    match /details/{id} {
+      function booking() { return get(/databases/$(database)/documents/appointments/$(id)).data; }
+
+      allow get: if isMe(resource.data.techId)
+        || (isMe(booking().clientId) && booking().status == 'confirmed');
+      allow create, update: if isMe(request.resource.data.techId)
+        && booking().techId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['techId', 'address', 'payment'])
+        && request.resource.data.address is string
+        && request.resource.data.address.size() > 0 && request.resource.data.address.size() <= 300
+        && request.resource.data.payment is string && request.resource.data.payment.size() <= 300;
+    }
+
+    // Private to you: the address and payment info you typed last, and which phones to notify.
+    match /settings/{uid} {
+      allow read: if isMe(uid);
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['address', 'payment', 'bookingChanges', 'pushTokens'])
+        && request.resource.data.get('pushTokens', []) is list
+        && request.resource.data.get('pushTokens', []).size() <= 10;
     }
 
     // Reviews: stored at reviews/{appointmentId}, so each accepted, past booking gets at most one.
@@ -85,13 +255,40 @@ service cloud.firestore {
         && appointment().dateTime < request.time;
     }
 
-    // Applications: only you can see yours. You can't approve it, or resend it while it's pending or approved.
+    // Applications: private to you and the admins. You send one, and an admin approves or declines it.
+    // You can send a new one only after a decline.
     match /applications/{uid} {
-      allow read: if isMe(uid);
-      allow create: if isMe(uid) && request.resource.data.status == 'pending';
-      allow update: if isMe(uid)
-        && request.resource.data.status == 'pending'
-        && !(resource.data.status in ['pending', 'approved']);
+      function validApplication() {
+        let a = request.resource.data;
+        return a.keys().hasOnly(['uid', 'name', 'email', 'bio', 'photos', 'instagramHandle', 'status', 'createdAt'])
+          && a.uid == uid
+          && a.name is string && a.name.size() <= 200
+          && a.email == request.auth.token.email
+          && a.bio is string && a.bio.size() >= 40 && a.bio.size() <= 1000
+          && a.photos is list && a.photos.size() >= 3 && a.photos.size() <= 20
+          && (a.instagramHandle == null || (a.instagramHandle is string && a.instagramHandle.size() <= 60))
+          && a.status == 'pending'
+          && a.createdAt == request.time;
+      }
+      function validReview() {
+        let a = request.resource.data;
+        return changed().hasOnly(['status', 'declineReason', 'reviewedBy', 'reviewedAt'])
+          && a.reviewedBy == request.auth.uid
+          && a.reviewedAt == request.time
+          && ((a.status == 'approved' && resource.data.status in ['pending', 'declined'])
+              || (a.status == 'declined' && resource.data.status == 'pending'
+                  && a.declineReason is string && a.declineReason.size() > 0 && a.declineReason.size() <= 500));
+      }
+
+      allow read: if isMe(uid) || isAdmin();
+      allow create: if isMe(uid) && validApplication();
+      allow update: if (isMe(uid) && resource.data.status == 'declined' && validApplication())
+        || (isAdmin() && uid != request.auth.uid && validReview());
+    }
+
+    // You can check whether you're an admin. Nobody can change the list from the app.
+    match /admins/{uid} {
+      allow get: if isMe(uid);
     }
 
     // Chats: the ID is the two people's user IDs joined with "_", so it says who is allowed in.

@@ -2,14 +2,17 @@
  * Home. Tech-only users get a dashboard. Customers (and dual-role users)
  * get the tech list with search and filters; dual-role users also see a status card.
  */
+import ApplicationCard from "@/components/ApplicationCard";
 import { CenterMessage, Chip, ui } from "@/components/ui";
 import { LOCATION_OPTIONS, NAIL_TECH_DESIGNS, NAIL_TECH_TOOLS } from "@/constants/nailTechOptions";
 import { Polished } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
-import { byDateAsc, subscribeToAppointments } from "@/lib/appointments";
+import { byDateAsc, subscribeToAllBusy, subscribeToAppointments } from "@/lib/appointments";
+import { Busy, HOUR, openSlots } from "@/lib/booking";
 import { Tech, toTech } from "@/lib/techs";
-import { Day, ithacaDay, slotsOn } from "@/lib/time";
+import { ithacaDay } from "@/lib/time";
+import { useNow } from "@/lib/useNow";
 import { formatDateTime } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
@@ -27,13 +30,14 @@ type TechStatus = {
 const SERVICE_OPTIONS = ["All", ...NAIL_TECH_TOOLS.slice(0, 5), ...NAIL_TECH_DESIGNS.slice(0, 4)];
 const STYLE_OPTIONS = NAIL_TECH_DESIGNS.slice(0, 6);
 
-const isAvailableOn = (tech: Tech, day: Day) => slotsOn(day, tech.profile.availabilities?.schedule).length > 0;
 const goToBookings = () => router.push("/(tabs)/bookings");
 const goToProfile = () => router.push("/(tabs)/profile");
 
 export default function HomeScreen() {
   const { user, userProfile, isTech, isCustomer } = useAuth();
   const [techs, setTechs] = useState<Tech[]>([]);
+  const [busy, setBusy] = useState<Busy[]>([]);
+  const now = useNow();
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -72,17 +76,30 @@ export default function HomeScreen() {
     );
   }, [user, isCustomer]);
 
-  const today = ithacaDay();
+  // Today's bookings, so "Available today" means there's really a time left
+  useEffect(() => {
+    if (!user || !isCustomer) return;
+    return subscribeToAllBusy(new Date(Date.now() + 36 * HOUR), setBusy);
+  }, [user, isCustomer]);
+
+  const availableIds = useMemo(() => {
+    const today = ithacaDay(now);
+    return new Set(
+      techs
+        .filter((t) => openSlots(today, t.profile.availabilities?.schedule, busy.filter((b) => b.techId === t.id), now).length > 0)
+        .map((t) => t.id)
+    );
+  }, [techs, busy, now]);
   const filteredTechs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return techs.filter((t) => {
       if (q && !t.name.toLowerCase().includes(q) && !t.location.toLowerCase().includes(q)) return false;
       if (location && t.location !== location) return false;
       if (service !== "All" && ![...(t.profile.tools ?? []), ...(t.profile.designs ?? [])].includes(service)) return false;
-      if (availableToday && !isAvailableOn(t, today)) return false;
+      if (availableToday && !availableIds.has(t.id)) return false;
       return true;
     });
-  }, [techs, search, location, service, availableToday, today]);
+  }, [techs, search, location, service, availableToday, availableIds]);
 
   if (!user || !userProfile) return <CenterMessage loading />;
 
@@ -125,7 +142,6 @@ export default function HomeScreen() {
   }
 
   if (isCustomer && loading) return <CenterMessage loading title="Loading nail techs..." />;
-  if (techs.length === 0) return <CenterMessage icon="sparkles-outline" title="No nail techs yet" subtitle="Check back soon!" />;
 
   const hasFilters = !!location || service !== "All" || availableToday;
 
@@ -189,6 +205,7 @@ export default function HomeScreen() {
         </>
       )}
 
+      <ApplicationCard />
       {isTech && (status.next || status.pendingCount > 0) && <StatusCard status={status} />}
 
       <FilterRow label="Browse by style">
@@ -210,10 +227,12 @@ export default function HomeScreen() {
       ListHeaderComponent={listHeader}
       ListEmptyComponent={
         <Text style={[ui.body, styles.empty]}>
-          No techs match your search or filters.{hasFilters ? " Try clearing some filters." : ""}
+          {techs.length === 0
+            ? "No nail artists yet. Check back soon!"
+            : `No artists match your search or filters.${hasFilters ? " Try clearing some filters." : ""}`}
         </Text>
       }
-      renderItem={({ item }) => <TechCard tech={item} availableToday={isAvailableOn(item, today)} />}
+      renderItem={({ item }) => <TechCard tech={item} availableToday={availableIds.has(item.id)} />}
     />
   );
 }

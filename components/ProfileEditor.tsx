@@ -1,3 +1,4 @@
+import ApplicationCard from '@/components/ApplicationCard';
 import PortfolioEditor from '@/components/profile/PortfolioEditor';
 import {
   BookingLimitStepper,
@@ -22,6 +23,7 @@ import {
 import { Polished } from '@/constants/theme';
 import { PRICING_TIER_KEYS, useAuth, UserType } from '@/contexts/AuthContext';
 import { auth } from '@/firebase/config';
+import { forgetThisPhone } from '@/lib/notifications';
 import { deleteRemovedPhotos } from '@/lib/portfolio';
 import {
   ERROR_LABELS,
@@ -51,6 +53,7 @@ const ERROR_SECTIONS: Record<ErrorKey, SectionId> = {
   firstName: 'basic',
   lastName: 'basic',
   location: 'location',
+  services: 'services',
   portfolio: 'portfolio',
   availability: 'hours',
   pricing: 'pricing',
@@ -59,7 +62,7 @@ const ERROR_SECTIONS: Record<ErrorKey, SectionId> = {
 
 const ROLE_CHIPS: { role: UserType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { role: 'user', label: 'Customer', icon: 'person-outline' },
-  { role: 'nailTech', label: 'Nail Tech', icon: 'sparkles-outline' },
+  { role: 'nailTech', label: 'Nail Artist', icon: 'sparkles-outline' },
 ];
 
 /**
@@ -68,7 +71,7 @@ const ROLE_CHIPS: { role: UserType; label: string; icon: keyof typeof Ionicons.g
  */
 export default function ProfileEditor() {
   const insets = useSafeAreaInsets();
-  const { user, userProfile, saveProfile, refreshProfile } = useAuth();
+  const { user, userProfile, saveProfile, refreshProfile, isAdmin, isTech: isSavedTech } = useAuth();
   const { form, set, setForm, errors, setErrors } = useProfileForm(formFromProfile(userProfile));
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState<SectionId | null>(null);
@@ -137,7 +140,7 @@ export default function ProfileEditor() {
 
   const handleLogout = () => {
     const logOut = () =>
-      signOut(auth).catch((error) => Alert.alert('Error', error.message || 'Failed to log out. Please try again.'));
+      forgetThisPhone(user.uid).catch(() => {}).then(() => signOut(auth)).catch((error) => Alert.alert('Error', error.message || 'Failed to log out. Please try again.'));
     if (Platform.OS === 'web') {
       if (window.confirm('Are you sure you want to log out?')) logOut();
       return;
@@ -225,14 +228,15 @@ export default function ProfileEditor() {
             )}
             {isTech && (
               <View style={[styles.heroBadge, styles.heroBadgeTech]}>
-                <Text style={[styles.heroBadgeText, styles.heroBadgeTextTech]}>Nail Tech</Text>
+                <Text style={[styles.heroBadgeText, styles.heroBadgeTextTech]}>Nail Artist</Text>
               </View>
             )}
           </View>
         </View>
       )}
 
-      {editing &&
+      {/* Customers become artists by applying, so only artists can change this. */}
+      {editing && isSavedTech &&
         section('role', 'Role', ROLE_CHIPS.filter((c) => form.roles.includes(c.role)).map((c) => c.label).join(' & '), (
           <>
             <View style={styles.roleRow}>
@@ -284,7 +288,7 @@ export default function ProfileEditor() {
       {isTech && (
         <>
           {section('services', 'Services', form.bio || [...form.tools, ...form.designs].slice(0, 2).join(', ') || 'Bio, tools & designs', editing ? (
-            <ServicesFields form={form} set={set} />
+            <ServicesFields form={form} set={set} errors={errors} />
           ) : (
             <>
               {form.bio ? <Text style={styles.bioText}>{form.bio}</Text> : null}
@@ -390,17 +394,10 @@ export default function ProfileEditor() {
         </View>
       )}
 
-      {!editing && isCustomer && !isTech && (
-        <TouchableOpacity style={[fs.card, fs.row, styles.becomeTechCard]} onPress={() => router.push('/apply')} activeOpacity={0.85}>
-          <View style={styles.becomeTechIcon}>
-            <Ionicons name="sparkles" size={22} color={Polished.colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[fs.label, { marginBottom: 2 }]}>Become a Nail Tech</Text>
-            <Text style={fs.muted}>Apply to offer your services on Polished</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={Polished.colors.textMuted} />
-        </TouchableOpacity>
+      {!editing && <ApplicationCard invite />}
+
+      {!editing && isAdmin && (
+        <Button variant="outline" title="Review artist applications" onPress={() => router.push('/admin')} style={{ marginBottom: Polished.spacing.lg }} />
       )}
 
       <Button variant="danger" title="Log Out" onPress={handleLogout} />
@@ -475,6 +472,4 @@ const styles = StyleSheet.create({
   roleChipText: { ...Polished.typography.bodyMedium, color: c.textSecondary },
   roleChipTextSelected: { color: '#fff' },
   buttonRow: { flexDirection: 'row', gap: Polished.spacing.md, marginBottom: Polished.spacing.lg },
-  becomeTechCard: { gap: Polished.spacing.md, marginBottom: Polished.spacing.xxl, borderColor: c.primary + '40' },
-  becomeTechIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.primary + '15', alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,6 +1,6 @@
 # Polished: Codebase Guide
 
-Polished connects Cornell nail techs with students who want their nails done. Customers browse techs and book appointments. Techs set their hours and prices, then accept or decline requests. Both sides can chat, and either person can add a confirmed booking to their phone's calendar.
+Polished connects Cornell nail techs with students who want their nails done. Customers browse techs and ask for a time. Techs set their hours and prices, then accept, say no, or suggest a change. Both sides can chat, get notifications, and add a confirmed booking to their phone's calendar.
 
 ![How Polished fits together](docs/architecture.svg)
 
@@ -21,16 +21,27 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | Path | What it does |
 |---|---|
 | `app/` | Every file is a screen (Expo Router). `[id]` = URL parameter, `(tabs)` = tab bar group. |
-| `app/_layout.tsx` | Auth guard: no user → `/auth`, unfinished profile → `/setup`, otherwise → tabs. |
-| `contexts/AuthContext.tsx` | `useAuth()` → `user`, `userProfile`, `isTech`, `isCustomer`, `saveProfile`, `refreshProfile`. Also the main types. |
+| `app/_layout.tsx` | Auth guard: no user → `/auth`, unfinished profile → `/setup`, otherwise → tabs (or `/apply`, for new users who do nails). |
+| `app/apply.tsx`, `app/admin.tsx`, `app/artist-setup.tsx` | Becoming an artist: apply, an admin reviews, then the artist adds services, hours and prices. |
+| `app/book/[id].tsx` | Sending a request to an artist. |
+| `app/booking/[id].tsx` | One booking: where it stands, the address, and every button (say yes, cancel, review…). Notifications open this. |
+| `app/respond/[id].tsx` | The artist accepting a request or suggesting a change. |
+| `contexts/AuthContext.tsx` | `useAuth()` → `user`, `userProfile`, `isTech`, `isCustomer`, `isAdmin`, `saveProfile`, `refreshProfile`. Also the main types. |
 | `components/ProfileEditor.tsx` | The Profile tab: view mode, plus edit mode with collapsible sections. |
+| `components/SetupWizard.tsx` | The step-by-step form behind `/setup` (new users) and `/artist-setup` (approved artists). |
+| `components/ApplicationCard.tsx` | Shows where your application stands, on Home and Profile. |
 | `components/ui.tsx` | Shared building blocks: `Button`, `Chip`, `BackHeader`, `CenterMessage`, `Stars`, and common styles (`ui.card`, `ui.input`…). Use these before writing new styles. |
 | `components/profile/` | Form pieces (hours, portfolio, pricing, location…) shared by setup and the Profile tab. |
 | `lib/profileForm.ts` | The profile form's fields, required-field rules, and conversion to and from a saved profile. |
-| `lib/appointments.ts` | Live appointment lists with the other person's name filled in. |
+| `lib/booking.ts` | The rules of a booking, with no Firebase: deadlines, overlaps, open times. |
+| `lib/appointments.ts` | Reading bookings, and every step one can take. All booking writes go through here. |
+| `lib/bookingText.ts` | How each status reads to the customer and to the artist. |
+| `lib/notifications.ts` | Asking for permission, saving this phone, and opening the right screen from a tap. |
+| `lib/applications.ts` | Sending, reading and reviewing artist applications. |
 | `lib/techs.ts` | Loading a tech and reading their pricing tiers. |
-| `lib/time.ts` | `"HH:MM"` helpers, Ithaca time, open slots, schedule summaries. |
+| `lib/time.ts` | `"HH:MM"` helpers, Ithaca time, start times in a schedule. |
 | `lib/` (other) | `utils` (names, dates, chat thread IDs), `calendar` (Add to calendar), `portfolio` (photo upload). |
+| `functions/` | Runs on Firebase's servers, not in the app. `messages.js` is what notifications say, `jobs.js` is what happens, `index.js` is when. |
 | `constants/theme.ts` | Colors, spacing, type. Use these instead of hard-coded values. |
 | `constants/nailTechOptions.ts` | Every option list (locations, tools, designs, payment methods, tiers). |
 
@@ -43,10 +54,15 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 - **Roles.** `users/{uid}.roles` holds `"user"` (customer), `"nailTech"`, or both. Screens change based on this. Tech-only users get a dashboard on Home instead of the tech list.
 - **Save profiles with `saveProfile`.** `AuthContext` reads `users/{uid}` at sign-in, without a live listener. `saveProfile` writes and updates the app in one step, and fields set to `undefined` are removed. If something else writes to the doc, call `refreshProfile()`.
 - **Lists are live.** Appointments, techs, threads and messages use `onSnapshot`, and each effect returns its unsubscribe function.
-- **Availability → slots.** A tech's schedule is `{ Monday: [{ start: "14:00", end: "18:00" }] }`. The booking screen offers a start time every 30 minutes, as long as a full appointment (`APPOINTMENT_MINUTES`, 90) fits.
+- **Availability → slots.** A tech's schedule is `{ Monday: [{ start: "14:00", end: "18:00" }] }`. The booking screen offers a start time every 30 minutes, as long as a usual appointment (`APPOINTMENT_MINUTES`, 90) fits and doesn't run into the artist's `busy` times.
 - **Times are always Ithaca time**, even if the phone is in another time zone. Use `ithacaTime` and `ithacaDay` from `lib/time.ts` for bookings, never the phone's local date.
+- **A booking's steps.** `pending` → `confirmed`, or `pending` → `countered` (the artist suggested a change) → `confirmed`. It can end as `declined`, `cancelled` or `expired`. Requests run out after 48 hours and suggestions after 24, or at the appointment if that's sooner. The app works that out itself with `currentStatus()`, so an old request can still say `pending` in the database.
+- **No double bookings.** Asking doesn't block a time. Accepting does, and it writes the booking and its `busy` time together or not at all. A suggested change holds its time with `heldAt`. The rules refuse a confirmed booking without a matching `busy` time. `bookingChanges` in the artist's `settings` catches two phones accepting at the same moment.
+- **The address is only visible once it's confirmed.** It's in `details/{id}`, not on the booking or the profile, and goes away if they cancel.
+- **Notifications come from `functions/`.** A booking's status changing is what sends one, so the app never sends them itself. Booking works without it. Only notifications, reminders, and telling others when a customer accepts a suggested change need it.
 - **Chat thread IDs** are the two user IDs sorted and joined with `_`, so both people always open the same thread.
-- **New users pick their role in `/setup`**, not on the sign-in screen.
+- **Becoming an artist needs approval.** Everyone starts as a customer in `/setup`. People who do nails apply in `/apply` (3+ photos and a short description). An admin approves or declines in `/admin`, and a decline includes a reason so they can fix it and send it again. Once approved, finishing `/artist-setup` adds the `"nailTech"` role, which puts them in the artist list. The rules refuse that role without an approved application. Artists from before this keep theirs.
+- **Unsaved photos are cleaned up.** Photos upload as soon as they're picked. `useUploadCleanup` deletes them if the form closes without saving, so call the function it returns *before* saving, not after.
 - **Add to calendar.** Confirmed bookings have an "Add to calendar" button. It opens the iPhone's own New Event screen (`expo-calendar`) with the booking filled in. iOS 17 and later need no calendar permission for this, and sign-in only asks for name and email. Once they save the event, `techCalendarEventId` / `clientCalendarEventId` is set to `"added"` and the button becomes "In your calendar".
 
 ---
@@ -56,24 +72,28 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | Collection | Main fields |
 |---|---|
 | `users/{uid}` | `roles`, `firstName`, `lastName`, `location`, `profileCompleted`, `nailTechProfile` { bio, tools, designs, portfolio, availabilities.schedule, pricing, removalAddOn, paymentMethods, maxAppointmentsPerWeek, policies } |
-| `appointments/{id}` | `clientId`, `techId`, `dateTime`, `status` (pending / confirmed / declined), `appointmentType`, `pricingTier`, `tierName`, `tierPrice`, `addOns`, `removalPrice`, `note`, `altTimeRequest`, `techCalendarEventId` / `clientCalendarEventId` (set once that person saves the event) |
+| `appointments/{id}` | `clientId`, `techId`, `dateTime`, `createdAt`, `status`, `duration` (minutes, once confirmed), `offer` (the suggested change), `price` (the total, if it came from one), `closedBy`, `closeReason`, `reminded`, `appointmentType`, `pricingTier`, `tierName`, `tierPrice`, `addOns`, `removalPrice`, `note`, `altTimeRequest`, `techCalendarEventId` / `clientCalendarEventId` (set once that person saves the event) |
+| `busy/{appointmentId}` | `techId`, `start`, `end`, `heldAt`. Any Cornell user can read it, so never put a name in it. |
+| `details/{appointmentId}` | `techId`, `address`, `payment` |
+| `settings/{uid}` | Private to that person: `address` and `payment` they typed last, `pushTokens`, `bookingChanges` |
 | `reviews/{appointmentId}` | `techId`, `clientId`, `appointmentId`, `rating` 1–5, `comment` |
 | `threads/{a_b}` + `/messages` | `participantIds`, `lastMessage`, `lastMessageAt` · messages: `text`, `senderId`, `createdAt` |
-| `applications/{uid}` | `uid`, bio, location, tools, designs, `whyApply`, `status` |
+| `applications/{uid}` | `uid`, `name`, `email`, `bio`, `photos`, `instagramHandle`, `status` (pending / approved / declined), `declineReason`, `createdAt`, `reviewedBy`, `reviewedAt`. Only that person and admins can read it. |
+| `admins/{uid}` | Empty doc. Having one makes you an admin. Only added in the Firebase console. |
 
 Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the cover.
 
-**Who can see and change what** is set in `firestore.rules` and `storage.rules`, and tested in `tests/rules.test.mjs` (`npm run test:rules`). New fields and collections must be added there too, or saving them fails. Any Cornell user can read `users` docs, so never put anything private in one.
+**Who can see and change what** is set in `firestore.rules` and `storage.rules`, and tested in `tests/rules.test.mjs`. New fields and collections must be added there too, or saving them fails. Any Cornell user can read `users` docs, so never put anything private in one.
 
 ---
 
 ## Known gaps
 
-- **Double-booking is possible.** Slots don't check existing appointments.
 - The weekly limit is only checked when the tech accepts, and they can go over it. Customers aren't told a week is full.
-- The rules don't check that a booking's saved price matches the tech's.
-- Customers can't cancel. Calendar events aren't updated if a booking changes later.
-- Anyone can pick "Nail Tech" at sign-up, so `/apply` can be skipped. Nothing in the app approves applications.
+- Calendar events aren't updated if a booking is cancelled later.
+- Bookings accepted before `busy` times existed don't block anything.
+- Artist approval and the booking rules are only enforced once `firestore.rules` is published.
+- No notifications until there's an Expo project ID in `app.json` and `functions/` is deployed (Blaze plan).
 
 ---
 
@@ -81,6 +101,9 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 
 - **Add a screen:** create `app/name.tsx` and go to it with `router.push('/name')`.
 - **Add an option** (location, tool, payment…): edit `constants/nailTechOptions.ts`.
-- **Add a tech profile field:** add it to `NailTechProfile` (`AuthContext.tsx`) and to `ProfileForm`, `formFromProfile` and `profileFromForm` (`lib/profileForm.ts`). Add an input in `components/profile/`, place it in `setup.tsx` and `ProfileEditor.tsx`, and show it in `tech/[id].tsx`.
+- **Add a tech profile field:** add it to `NailTechProfile` (`AuthContext.tsx`) and to `ProfileForm`, `formFromProfile` and `profileFromForm` (`lib/profileForm.ts`). Add an input in `components/profile/`, place it in `SetupWizard.tsx` and `ProfileEditor.tsx`, and show it in `tech/[id].tsx`.
 - **Test with a non-Cornell account:** add the email to `DEMO_EMAILS` in `app/auth.tsx`, and to `allowed()` in both rules files.
+- **Run the tests:** `npm test`. `tests/booking.test.mjs` checks deadlines and open times. The rest run on local emulators (needs Java): who can do what (`rules.test.mjs`), the app's real booking code as different people (`booking-flow.test.mjs`), and notifications (`functions/jobs.test.js`). None of them touch real data.
+- **Deploy notifications:** `cd functions && npm install`, then `npx firebase-tools deploy --only functions`.
+- **Make someone an admin:** in the Firebase console, add a doc to `admins` whose ID is their user ID (Authentication → Users). They need to reopen the app.
 - **Make someone a tech by hand:** in the Firebase console, add `"nailTech"` to their `roles`.

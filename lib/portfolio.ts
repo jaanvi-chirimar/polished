@@ -1,6 +1,7 @@
 import { storage } from '@/firebase/config';
 import * as ImagePicker from 'expo-image-picker';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { useCallback, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 
 /** Reads a local file as a Blob. XHR is more reliable than fetch() for this in React Native. */
@@ -29,15 +30,17 @@ export async function pickAndUploadPhotos(uid: string): Promise<string[]> {
   });
   if (result.canceled || !result.assets.length) return [];
 
+  const urls: string[] = [];
   try {
-    return await Promise.all(
-      result.assets.map(async (asset) => {
-        const photoRef = ref(storage, `portfolios/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
-        await uploadBytes(photoRef, await readBlob(asset.uri), { contentType: asset.mimeType ?? 'image/jpeg' });
-        return getDownloadURL(photoRef);
-      })
-    );
+    // One at a time: on iPhone, several at once sometimes never finish.
+    for (const asset of result.assets) {
+      const photoRef = ref(storage, `portfolios/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
+      await uploadBytes(photoRef, await readBlob(asset.uri), { contentType: asset.mimeType ?? 'image/jpeg' });
+      urls.push(await getDownloadURL(photoRef));
+    }
+    return urls;
   } catch (e) {
+    deleteRemovedPhotos(urls, []);
     console.error('Portfolio upload error:', e);
     Alert.alert('Upload failed', 'Could not upload photo. Please try again.');
     return [];
@@ -49,4 +52,26 @@ export function deleteRemovedPhotos(before: string[], after: string[]) {
   for (const url of before) {
     if (!after.includes(url)) deleteObject(ref(storage, url)).catch(() => {});
   }
+}
+
+/**
+ * Cleans up Storage when a photo form closes. Leaving without saving deletes the new uploads.
+ * Call the returned function with the final photos just before saving, and it deletes the removed ones
+ * instead. If the save fails, call it again with the old photos.
+ */
+export function useUploadCleanup(photos: string[], saved: string[]) {
+  const tracked = useRef({ seen: new Set<string>(), keep: saved });
+
+  useEffect(() => {
+    photos.forEach((url) => tracked.current.seen.add(url));
+  }, [photos]);
+
+  useEffect(() => {
+    const t = tracked.current;
+    return () => deleteRemovedPhotos([...t.seen], t.keep);
+  }, []);
+
+  return useCallback((finalPhotos: string[]) => {
+    tracked.current.keep = finalPhotos;
+  }, []);
 }

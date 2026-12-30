@@ -4,6 +4,7 @@ import { Alert, Platform } from 'react-native';
 
 type AppointmentForCalendar = {
   dateTime: Date;
+  duration?: number;
   appointmentType?: string;
   note?: string;
 };
@@ -16,10 +17,11 @@ type AppointmentForCalendar = {
 export async function addAppointmentToCalendar(
   appointment: AppointmentForCalendar,
   techName: string,
-  clientName: string
+  clientName: string,
+  address?: string
 ): Promise<boolean> {
   const startDate = appointment.dateTime;
-  const endDate = new Date(startDate.getTime() + APPOINTMENT_MINUTES * 60 * 1000);
+  const endDate = new Date(startDate.getTime() + (appointment.duration ?? APPOINTMENT_MINUTES) * 60 * 1000);
   const notes = [appointment.appointmentType, appointment.note ? `Notes: ${appointment.note}` : null]
     .filter(Boolean)
     .join('\n');
@@ -37,6 +39,7 @@ export async function addAppointmentToCalendar(
       startDate,
       endDate,
       notes,
+      location: address,
     });
     return result.action === Calendar.CalendarDialogResultActions.saved;
   } catch (error) {

@@ -1,8 +1,8 @@
 import { Polished } from '@/constants/theme';
-import { pickAndUploadPhotos } from '@/lib/portfolio';
+import { deleteRemovedPhotos, pickAndUploadPhotos } from '@/lib/portfolio';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 /**
@@ -19,12 +19,29 @@ export default function PortfolioEditor({
   onChange: (photos: string[]) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  /** The photos as they are now, or null once the screen has closed. Uploads can finish after either changes. */
+  const latest = useRef<string[] | null>(photos);
+
+  useEffect(() => {
+    latest.current = photos;
+  }, [photos]);
+
+  useEffect(
+    () => () => {
+      latest.current = null;
+    },
+    []
+  );
 
   const addPhotos = async () => {
     setUploading(true);
     const urls = await pickAndUploadPhotos(uid);
+    if (!latest.current) {
+      deleteRemovedPhotos(urls, []);
+      return;
+    }
     setUploading(false);
-    if (urls.length) onChange([...photos, ...urls]);
+    if (urls.length) onChange([...latest.current, ...urls]);
   };
 
   return (

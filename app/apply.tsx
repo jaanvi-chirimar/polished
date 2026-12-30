@@ -1,156 +1,143 @@
-import { ChipSelect, LocationPicker } from '@/components/profile/ProfileFields';
+import PortfolioEditor from '@/components/profile/PortfolioEditor';
+import { FieldError } from '@/components/profile/ProfileFields';
 import { BackHeader, Button, CenterMessage, ui } from '@/components/ui';
-import { NAIL_TECH_DESIGNS, NAIL_TECH_TOOLS } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
-import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/firebase/config';
-import { formFromProfile, useProfileForm } from '@/lib/profileForm';
+import { useAuth, UserProfile } from '@/contexts/AuthContext';
+import { Application, MAX_BIO, MAX_PHOTOS, MIN_BIO, MIN_PHOTOS, sendApplication, useMyApplication } from '@/lib/applications';
+import { turnOnNotifications } from '@/lib/notifications';
+import { useUploadCleanup } from '@/lib/portfolio';
 import { buildFullName } from '@/lib/utils';
 import { router } from 'expo-router';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-/** "Become a Nail Tech" application. Approving it (adding the nailTech role) happens outside the app. */
+/** "Become a nail artist": the application. An admin reviews it in /admin. */
 export default function ApplyScreen() {
-  const { user, userProfile, saveProfile } = useAuth();
-  const { form, set } = useProfileForm(formFromProfile(userProfile));
-  const [whyApply, setWhyApply] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const insets = useSafeAreaInsets();
+  const { userProfile, isTech } = useAuth();
+  const application = useMyApplication();
 
-  const handleSubmit = async () => {
-    if (!form.location.trim()) {
-      Alert.alert('Required', 'Please select your location.');
-      return;
-    }
-    if (!form.bio.trim()) {
-      Alert.alert('Required', 'Please tell clients a bit about yourself.');
-      return;
-    }
-    if (!user || !userProfile) return;
+  if (!userProfile || application === undefined) return <CenterMessage loading />;
 
-    // One application per person, stored at applications/{uid}.
-    const applicationRef = doc(db, 'applications', user.uid);
-    const existing = await getDoc(applicationRef);
-    const status = existing.exists() ? existing.data().status : null;
-    if (status === 'pending') {
-      Alert.alert('Already applied', 'Your application is still under review.');
-      return;
-    }
-    if (status === 'approved') {
-      Alert.alert('Already approved', 'You are already a nail tech on Polished!');
-      return;
-    }
+  const canApply = !isTech && (!application || application.status === 'declined');
 
-    setSubmitting(true);
+  return (
+    <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
+      <BackHeader title="Become a nail artist" />
+      {!canApply ? (
+        <>
+          <CenterMessage
+            icon="checkmark-circle-outline"
+            title={isTech || application?.status === 'approved' ? 'You’re approved!' : 'Application sent!'}
+            subtitle={
+              isTech || application?.status === 'approved'
+                ? 'You’re a nail artist on Polished.'
+                : 'We’ll look at it soon. You can check on it from Home, and book nails while you wait.'
+            }
+          />
+          <Button title="Done" onPress={() => router.back()} style={{ marginBottom: insets.bottom + Polished.spacing.lg }} />
+        </>
+      ) : (
+        <ApplicationForm profile={userProfile} previous={application} />
+      )}
+    </View>
+  );
+}
+
+function ApplicationForm({ profile, previous }: { profile: UserProfile; previous: Application | null }) {
+  const { user } = useAuth();
+  const [savedPhotos] = useState(previous?.photos ?? []);
+  const [photos, setPhotos] = useState(savedPhotos);
+  const [bio, setBio] = useState(previous?.bio ?? profile.nailTechProfile?.bio ?? '');
+  const [instagram, setInstagram] = useState(previous?.instagramHandle ?? profile.instagramHandle ?? '');
+  const [showErrors, setShowErrors] = useState(false);
+  const [sending, setSending] = useState(false);
+  const keepPhotos = useUploadCleanup(photos, savedPhotos);
+
+  const description = bio.trim();
+  const photoError =
+    photos.length < MIN_PHOTOS ? `Add at least ${MIN_PHOTOS} photos` : photos.length > MAX_PHOTOS ? `Choose up to ${MAX_PHOTOS} photos` : undefined;
+  const bioError = description.length < MIN_BIO ? 'Tell us a little more, 2–3 sentences' : undefined;
+
+  const handleSend = async () => {
+    setShowErrors(true);
+    if (photoError || bioError || !user?.email) return;
+    setSending(true);
+    keepPhotos(photos); // Before sending: the form can close as soon as the application goes through.
     try {
-      const bio = form.bio.trim();
-      const location = form.location.trim();
-      await setDoc(applicationRef, {
+      await sendApplication({
         uid: user.uid,
-        name: buildFullName(userProfile.firstName, userProfile.lastName, ''),
+        name: buildFullName(profile.firstName, profile.lastName, 'No name'),
         email: user.email,
-        bio,
-        location,
-        tools: form.tools,
-        designs: form.designs,
-        instagramHandle: form.instagramHandle.trim() || null,
-        whyApply: whyApply.trim() || null,
-        status: 'pending',
-        createdAt: serverTimestamp(),
+        bio: description,
+        photos,
+        instagramHandle: instagram.trim() || null,
       });
-      // Pre-fill the tech profile so it's ready if they're approved.
-      await saveProfile({
-        ...userProfile,
-        instagramHandle: form.instagramHandle.trim() || userProfile.instagramHandle,
-        nailTechProfile: {
-          ...userProfile.nailTechProfile,
-          bio,
-          location,
-          tools: form.tools.length ? form.tools : undefined,
-          designs: form.designs.length ? form.designs : undefined,
-        },
-      });
-      setSubmitted(true);
-    } catch (err) {
-      console.error('Application error:', err);
-      Alert.alert('Error', 'Failed to submit. Please try again.');
-    } finally {
-      setSubmitting(false);
+      turnOnNotifications(user.uid, { ask: true });
+    } catch (error) {
+      keepPhotos(savedPhotos);
+      console.error('Application error:', error);
+      Alert.alert('Couldn’t send', 'Please check your connection and try again.');
+      setSending(false);
     }
   };
 
-  if (submitted) {
-    return (
-      <View style={[ui.screen, styles.page]}>
-        <CenterMessage
-          icon="checkmark-circle-outline"
-          title="Application submitted!"
-          subtitle="We’ll review your application and get back to you soon. Once approved, your profile will appear in the directory."
-        />
-        <Button title="Done" onPress={() => router.back()} style={{ marginBottom: 48 }} />
-      </View>
-    );
-  }
-
   return (
-    <KeyboardAvoidingView style={[ui.screen, styles.page]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <BackHeader title="Become a Nail Tech" />
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Text style={[ui.body, styles.intro]}>Tell us about yourself and we’ll review your application within a few days.</Text>
+    <ScrollView
+      contentContainerStyle={styles.content}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      {previous?.declineReason ? (
+        <View style={[ui.card, styles.gap]}>
+          <Text style={[ui.label, { marginBottom: 4 }]}>What to fix</Text>
+          <Text style={ui.body}>{previous.declineReason}</Text>
+        </View>
+      ) : null}
 
-        <Text style={ui.label}>Location *</Text>
-        <LocationPicker form={form} set={set} />
+      <Text style={ui.label}>About your nails *</Text>
+      <Text style={ui.hint}>How long have you done nails, and what are you best at?</Text>
+      <TextInput
+        style={[ui.input, ui.textArea, showErrors && bioError ? ui.inputError : null]}
+        placeholder="I’ve been doing nails for 2 years, mostly gel sets for friends. I’m best at…"
+        placeholderTextColor={Polished.colors.textMuted}
+        value={bio}
+        onChangeText={setBio}
+        maxLength={MAX_BIO}
+        multiline
+      />
+      <FieldError message={showErrors ? bioError : undefined} />
 
-        <Text style={[ui.label, ui.spaced]}>Bio *</Text>
-        <Text style={ui.hint}>A short intro about your style, experience, and what makes you unique.</Text>
-        <TextInput
-          style={[ui.input, ui.textArea]}
-          placeholder="e.g. I'm a self-taught nail artist specializing in minimalist gel designs..."
-          placeholderTextColor={Polished.colors.textMuted}
-          value={form.bio}
-          onChangeText={(v) => set('bio', v)}
-          multiline
-        />
+      <Text style={ui.label}>Instagram (optional)</Text>
+      <Text style={ui.hint}>This helps us see the photos are yours.</Text>
+      <TextInput
+        style={ui.input}
+        placeholder="@yourhandle"
+        placeholderTextColor={Polished.colors.textMuted}
+        value={instagram}
+        onChangeText={(text) => {
+          const handle = text.replace(/^@+/, '');
+          setInstagram(handle ? `@${handle}` : '');
+        }}
+        maxLength={60}
+        autoCapitalize="none"
+        autoCorrect={false}
+      />
 
-        <Text style={ui.label}>Instagram (optional)</Text>
-        <TextInput
-          style={ui.input}
-          placeholder="@yourhandle"
-          placeholderTextColor={Polished.colors.textMuted}
-          value={form.instagramHandle}
-          onChangeText={(text) => {
-            const handle = text.replace(/^@+/, '');
-            set('instagramHandle', handle ? `@${handle}` : '');
-          }}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+      <Text style={ui.label}>Photos of your work *</Text>
+      <Text style={ui.hint}>At least {MIN_PHOTOS}, and only nails you did yourself.</Text>
+      <PortfolioEditor uid={profile.uid} photos={photos} onChange={setPhotos} />
+      <FieldError message={showErrors ? photoError : undefined} />
 
-        <Text style={[ui.label, ui.spaced]}>Services / Techniques</Text>
-        <ChipSelect options={NAIL_TECH_TOOLS} selected={form.tools} onChange={(v) => set('tools', v)} />
-
-        <Text style={[ui.label, ui.spaced]}>Design Styles</Text>
-        <ChipSelect options={NAIL_TECH_DESIGNS} selected={form.designs} onChange={(v) => set('designs', v)} />
-
-        <Text style={[ui.label, ui.spaced]}>Why do you want to join? (optional)</Text>
-        <TextInput
-          style={[ui.input, ui.textArea]}
-          placeholder="Anything else you'd like us to know..."
-          placeholderTextColor={Polished.colors.textMuted}
-          value={whyApply}
-          onChangeText={setWhyApply}
-          multiline
-        />
-
-        <Button title="Submit Application" loading={submitting} onPress={handleSubmit} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <Button title="Send application" loading={sending} onPress={handleSend} style={{ marginTop: Polished.spacing.sm }} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingTop: 56, paddingHorizontal: Polished.spacing.xl },
-  intro: { marginBottom: Polished.spacing.xxl, lineHeight: 22 },
+  page: { paddingHorizontal: Polished.spacing.xl },
+  content: { paddingBottom: 48 },
+  gap: { marginBottom: Polished.spacing.lg },
 });

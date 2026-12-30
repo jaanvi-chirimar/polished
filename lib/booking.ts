@@ -1,0 +1,90 @@
+/**
+ * The rules of a booking: what state it's in, when it runs out, and which times are open.
+ * No Firebase in here, so it's easy to test. firestore.rules enforces the same limits.
+ */
+import { APPOINTMENT_MINUTES, ithacaTime, slotsOn, type Day, type Schedule } from '@/lib/time';
+
+const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+
+/** An artist has this long to answer a request. */
+export const REQUEST_HOURS = 48;
+/** A suggested change keeps its time blocked for the customer this long. */
+export const HOLD_HOURS = 24;
+/** Cancelling this close to the appointment needs a reason. */
+export const LATE_CANCEL_HOURS = 24;
+/** Why everyone else's request closes when the artist picks one. functions/jobs.js has its own copy. */
+export const TAKEN_REASON = 'Someone else got this time.';
+
+/** How long an artist can say it takes. The rules allow 15–480 minutes. */
+export const DURATIONS = [30, 45, 60, 75, 90, 120, 150, 180, 240];
+
+export type BookingStatus = 'pending' | 'countered' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
+
+/** The artist's suggested change. Everything in it replaces what the customer asked for. */
+export type Offer = {
+  dateTime: Date;
+  duration: number;
+  appointmentType: string;
+  /** Empty if the artist doesn't use tiers. */
+  tierName: string;
+  /** The total. Null if the artist didn't give one. */
+  price: number | null;
+  message: string;
+  sentAt: Date;
+};
+
+type BookingTimes = { status: BookingStatus; dateTime: Date; createdAt: Date | null; offer?: Offer };
+
+/** When an unanswered request or suggestion runs out. Null if it's not waiting on anyone. */
+export function expiresAt(b: BookingTimes): Date | null {
+  if (b.status === 'pending') {
+    const limit = b.createdAt ? b.createdAt.getTime() + REQUEST_HOURS * HOUR : Infinity;
+    return new Date(Math.min(limit, b.dateTime.getTime()));
+  }
+  if (b.status === 'countered' && b.offer) {
+    return new Date(Math.min(b.offer.sentAt.getTime() + HOLD_HOURS * HOUR, b.offer.dateTime.getTime()));
+  }
+  return null;
+}
+
+/** The status to show. A request nobody answered in time still says "pending" in the database. */
+export function currentStatus(b: BookingTimes, now = new Date()): BookingStatus {
+  const end = expiresAt(b);
+  return end && end <= now ? 'expired' : b.status;
+}
+
+export function needsCancelReason(dateTime: Date, now = new Date()): boolean {
+  return dateTime.getTime() - now.getTime() < LATE_CANCEL_HOURS * HOUR;
+}
+
+/** Time an artist can't be booked. `heldAt` is set while a customer decides on a suggested change. */
+export type Busy = { id: string; techId: string; start: Date; end: Date; heldAt: Date | null };
+
+export const endOf = (start: Date, minutes: number) => new Date(start.getTime() + minutes * MINUTE);
+
+/** False once a hold has run out. */
+export function isBlocking(busy: Busy, now = new Date()): boolean {
+  return !busy.heldAt || (busy.heldAt.getTime() + HOLD_HOURS * HOUR > now.getTime() && busy.start > now);
+}
+
+/** Back-to-back bookings don't overlap. */
+export function overlaps(a: { start: Date; end: Date }, b: { start: Date; end: Date }): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+/** Start times on `day` that fit the artist's hours and don't run into anything already booked. */
+export function openSlots(day: Day, schedule: Schedule | undefined, busy: Busy[], now = new Date()): string[] {
+  const blocking = busy.filter((b) => isBlocking(b, now));
+  return slotsOn(day, schedule, now).filter((slot) => {
+    const start = ithacaTime(day, slot);
+    return !blocking.some((b) => overlaps(b, { start, end: endOf(start, APPOINTMENT_MINUTES) }));
+  });
+}
+
+/** "45 min", "1 hr", "1 hr 30 min" */
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h ? `${h} hr` : '', m ? `${m} min` : ''].filter(Boolean).join(' ');
+}

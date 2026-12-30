@@ -114,7 +114,7 @@ export function LocationPicker({ form, set, errors = {} }: FormProps) {
 }
 
 /** Bio, tools and designs. */
-export function ServicesFields({ form, set }: FormProps) {
+export function ServicesFields({ form, set, errors = {} }: FormProps) {
   return (
     <>
       <TextInput
@@ -125,9 +125,10 @@ export function ServicesFields({ form, set }: FormProps) {
         multiline
         numberOfLines={3}
       />
-      <Text style={fs.label}>{TOOLS_LABEL}</Text>
+      <Text style={fs.label}>{TOOLS_LABEL} *</Text>
       <Text style={fs.hint}>{TOOLS_HINT}</Text>
       <ChipSelect options={NAIL_TECH_TOOLS} selected={form.tools} onChange={(v) => set('tools', v)} />
+      <FieldError message={errors.services} />
       <Text style={[fs.label, fs.spaced]}>{DESIGNS_LABEL}</Text>
       <Text style={fs.hint}>{DESIGNS_HINT}</Text>
       <ChipSelect options={NAIL_TECH_DESIGNS} selected={form.designs} onChange={(v) => set('designs', v)} />

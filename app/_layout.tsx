@@ -6,6 +6,8 @@ import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { applyAfterSetup } from '@/lib/applications';
+import { useNotifications } from '@/lib/notifications';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -15,6 +17,7 @@ function RootLayoutNav() {
   const { user, userProfile, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  useNotifications();
 
   // Auth guard: no user → /auth, unfinished profile → /setup, finished → tabs.
   useEffect(() => {
@@ -29,7 +32,11 @@ function RootLayoutNav() {
       if (route !== 'setup') router.replace('/setup');
       return;
     }
-    if (route === 'auth' || route === 'setup') router.replace('/(tabs)');
+    if (route === 'auth' || route === 'setup') {
+      router.replace('/(tabs)');
+      if (applyAfterSetup.current) router.push('/apply');
+      applyAfterSetup.current = false;
+    }
   }, [user, userProfile, loading, segments, router]);
 
   // The app is always light-themed.

@@ -35,7 +35,7 @@ export type ProfileForm = {
 
 export type SetField = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => void;
 
-export type ErrorKey = 'roles' | 'firstName' | 'lastName' | 'location' | 'portfolio' | 'availability' | 'pricing' | 'payment';
+export type ErrorKey = 'roles' | 'firstName' | 'lastName' | 'location' | 'services' | 'portfolio' | 'availability' | 'pricing' | 'payment';
 export type FormErrors = Partial<Record<ErrorKey, string>>;
 
 /** Short names for the "Please fill in: …" message. */
@@ -44,6 +44,7 @@ export const ERROR_LABELS: Record<ErrorKey, string> = {
   firstName: 'first name',
   lastName: 'last name',
   location: 'location',
+  services: 'services',
   portfolio: 'portfolio photo',
   availability: 'available hours',
   pricing: 'pricing',
@@ -116,7 +117,7 @@ export function profileFromForm(form: ProfileForm, base: UserProfile): UserProfi
   };
 }
 
-/** Required fields. Techs need a location, a photo, hours, pricing and a payment method. */
+/** Required fields. Artists need a location, a service, a photo, hours, pricing and a payment method. */
 export function validateProfile(form: ProfileForm): FormErrors {
   const errors: FormErrors = {};
   if (form.roles.length === 0) errors.roles = 'Choose at least one role';
@@ -124,7 +125,8 @@ export function validateProfile(form: ProfileForm): FormErrors {
   if (!form.lastName.trim()) errors.lastName = 'Last name is required';
 
   if (form.roles.includes('nailTech')) {
-    if (!form.location.trim()) errors.location = 'Location is required for nail techs';
+    if (!form.location.trim()) errors.location = 'Choose where you do nails';
+    if (form.tools.length === 0) errors.services = 'Choose at least one';
     if (form.portfolio.length === 0) errors.portfolio = 'Add at least one portfolio photo';
     if (Object.keys(form.schedule).length === 0) errors.availability = 'Set your hours for at least one day';
     const hasPricing = form.usePricingTiers
@@ -146,6 +148,7 @@ export function useProfileForm(initial: ProfileForm) {
   const set: SetField = useCallback((key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
     const errorKey = key === 'schedule' ? 'availability'
+      : key === 'tools' ? 'services'
       : key === 'paymentMethods' ? 'payment'
       : key === 'pricingTiers' || key === 'pricingDescription' || key === 'usePricingTiers' ? 'pricing'
       : key;
