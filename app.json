@@ -72,6 +72,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "75f31f88-b4cd-40a5-9a77-706fd083e982"
+      }
+    },
+    "owner": "polished.mobile"
   }
 }
