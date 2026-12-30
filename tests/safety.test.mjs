@@ -11,9 +11,10 @@ import './app.mjs';
 const { signInAs } = await import('./firebase.mjs');
 const { fetchDetails, fetchFlaggedBooking, requestBooking } = await import('../lib/appointments.ts');
 const {
-  blockPerson, deleteReview, fetchReportedChat, finishReport, markNoShow, sendReport, subscribeToBlocks, subscribeToMyNoShow,
+  blockPerson, fetchReportedChat, finishReport, markNoShow, sendReport, subscribeToBlocks, subscribeToMyNoShow,
   subscribeToNoShows, subscribeToReports, suspendPerson, unblockPerson, undoNoShow, unsuspendPerson,
 } = await import('../lib/safety.ts');
+const { deleteReview } = await import('../lib/reviews.ts');
 
 setLogLevel('silent');
 

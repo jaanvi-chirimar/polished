@@ -1,25 +1,20 @@
 import FormScroll from '@/components/FormScroll';
-import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
-  ChipSelect,
-  FieldError,
+  HoursEditor,
   LocationPicker,
   NameFields,
+  PaymentMethodsPicker,
   PoliciesEditor,
+  PortfolioEditor,
+  PreferencesPicker,
   PricingEditor,
   RemovalAddOnEditor,
   ServicesFields,
   UsualLengthPicker,
 } from '@/components/profile/ProfileFields';
-import ScheduleEditor from '@/components/profile/ScheduleEditor';
-import { Button, ui as fs } from '@/components/ui';
-import {
-  CUSTOMER_PREFERENCES_OPTIONS,
-  PAYMENT_METHOD_OPTIONS,
-  PREFERENCES_HINT,
-  PREFERENCES_LABEL,
-} from '@/constants/nailTechOptions';
+import { Button, ui } from '@/components/ui';
+import { PREFERENCES_LABEL } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
 import { applyAfterSetup } from '@/lib/applications';
@@ -98,13 +93,12 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
       setStepIndex(steps.findIndex((s) => STEP_FIELDS[s].some((k) => errs[k])));
       return;
     }
-    if (!user) return;
+    if (!start) return;
     setSaving(true);
     applyAfterSetup.current = mode === 'new' && wantsToApply;
     try {
-      const base = start ?? { uid: user.uid, email: user.email, roles: [], profileCompleted: false };
       keepPhotos(form.portfolio); // Before saving: the screen can close as soon as the save goes through.
-      await saveProfile(profileFromForm(form, base));
+      await saveProfile(profileFromForm(form, start));
       if (mode === 'artist') router.replace('/(tabs)');
       // First sign-in: saving finishes setup, and the auth guard in _layout.tsx moves on from here.
     } catch (error: any) {
@@ -127,7 +121,7 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
   const [title, subtitle] = titles[step];
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <KeyboardAvoidingView style={ui.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {/* Back button + progress dots */}
       <View style={styles.header}>
         <View style={styles.backBtn}>
@@ -147,7 +141,7 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
 
       {/* The view around this already makes room for the keyboard, to keep Next above it. */}
       <FormScroll style={styles.scrollView} contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets={false}>
-        <Text style={styles.title}>{title}</Text>
+        <Text style={[ui.title, { marginBottom: Polished.spacing.sm }]}>{title}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
 
         {step === 'role' && (
@@ -171,46 +165,38 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
         {step === 'basic' && (
           <>
             <NameFields form={form} set={set} errors={errors} />
-            <Text style={fs.label}>Location (optional)</Text>
+            <Text style={ui.label}>Location (optional)</Text>
             <LocationPicker form={form} set={set} errors={errors} />
           </>
         )}
 
         {step === 'prefs' && (
           <>
-            <Text style={fs.label}>{PREFERENCES_LABEL} (optional)</Text>
-            <Text style={fs.hint}>{PREFERENCES_HINT}</Text>
-            <ChipSelect options={CUSTOMER_PREFERENCES_OPTIONS} selected={form.preferences} onChange={(v) => set('preferences', v)} />
+            <Text style={ui.label}>{PREFERENCES_LABEL} (optional)</Text>
+            <PreferencesPicker form={form} set={set} />
           </>
         )}
 
         {step === 'services' && (
           <>
-            <Text style={fs.label}>Where you do nails *</Text>
+            <Text style={ui.label}>Where you do nails *</Text>
             <LocationPicker form={form} set={set} errors={errors} />
-            <Text style={[fs.label, fs.spaced]}>About you</Text>
+            <Text style={[ui.label, ui.spaced]}>About you</Text>
             <ServicesFields form={form} set={set} errors={errors} />
           </>
         )}
 
         {step === 'schedule' && user && (
           <>
-            <Text style={fs.label}>Portfolio Photos *</Text>
-            <PhotoEditor
-              uid={user.uid}
-              photos={form.portfolio}
-              onChange={(photos) => set('portfolio', photos)}
-            />
-            <FieldError message={errors.portfolio} />
+            <Text style={ui.label}>Portfolio Photos *</Text>
+            <PortfolioEditor uid={user.uid} form={form} set={set} errors={errors} />
 
-            <View style={fs.spaced} />
+            <View style={ui.spaced} />
             <UsualLengthPicker form={form} set={set} />
 
-            <Text style={[fs.label, fs.spaced]}>Available Hours *</Text>
-            <Text style={fs.hint}>Tap + to add hours for a day. You can add several blocks per day.</Text>
-            <ScheduleEditor schedule={form.schedule} appointmentMinutes={form.appointmentMinutes} onChange={(s) => set('schedule', s)} />
-            <View style={styles.gap} />
-            <FieldError message={errors.availability} />
+            <Text style={[ui.label, ui.spaced]}>Available Hours *</Text>
+            <Text style={ui.hint}>Tap + to add hours for a day. You can add several blocks per day.</Text>
+            <HoursEditor form={form} set={set} errors={errors} />
           </>
         )}
 
@@ -218,21 +204,16 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
           <>
             <PricingEditor form={form} set={set} errors={errors} />
 
-            <Text style={[fs.label, fs.spaced]}>Add-ons</Text>
+            <Text style={[ui.label, ui.spaced]}>Add-ons</Text>
             <RemovalAddOnEditor form={form} set={set} />
 
-            <Text style={[fs.label, fs.spaced]}>Payment Methods *</Text>
-            <ChipSelect
-              options={PAYMENT_METHOD_OPTIONS}
-              selected={form.paymentMethods}
-              onChange={(v) => set('paymentMethods', v)}
-            />
-            <FieldError message={errors.payment} />
+            <Text style={[ui.label, ui.spaced]}>Payment Methods *</Text>
+            <PaymentMethodsPicker form={form} set={set} errors={errors} />
 
-            <Text style={[fs.label, fs.spaced]}>Weekly Booking Limit</Text>
+            <Text style={[ui.label, ui.spaced]}>Weekly Booking Limit</Text>
             <BookingLimitStepper form={form} set={set} />
 
-            <Text style={[fs.label, fs.spaced]}>Policies (optional)</Text>
+            <Text style={[ui.label, ui.spaced]}>Policies (optional)</Text>
             <PoliciesEditor form={form} set={set} errors={errors} />
           </>
         )}
@@ -248,7 +229,6 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
 const c = Polished.colors;
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: c.background },
   scrollView: { flex: 1 },
   content: { padding: Polished.spacing.xl, paddingTop: Polished.spacing.lg, paddingBottom: 40 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Polished.spacing.xl, paddingTop: 56, paddingBottom: Polished.spacing.lg },
@@ -257,9 +237,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.borderLight },
   dotDone: { backgroundColor: c.primary, opacity: 0.4 },
   dotActive: { width: 20, backgroundColor: c.primary },
-  title: { ...Polished.typography.title, marginBottom: Polished.spacing.sm, color: c.text },
   subtitle: { ...Polished.typography.body, color: c.textSecondary, marginBottom: Polished.spacing.xxxl, lineHeight: 22 },
-  gap: { height: Polished.spacing.lg },
   roleButton: { borderWidth: 2, borderColor: c.border, borderRadius: Polished.radius.md, padding: Polished.spacing.xl, marginBottom: Polished.spacing.lg, backgroundColor: c.surface },
   roleButtonSelected: { borderColor: c.primary, backgroundColor: c.accent + '30' },
   roleButtonText: { fontSize: 20, fontWeight: '600', marginBottom: 8, color: c.textSecondary },

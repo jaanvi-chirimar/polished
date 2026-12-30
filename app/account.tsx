@@ -1,20 +1,19 @@
 import { BlockedNote } from '@/components/SafetyMenu';
-import { BackHeader, Button, ui } from '@/components/ui';
+import { Button, Screen, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth, functions } from '@/firebase/config';
 import { openPage } from '@/lib/pages';
+import { showError } from '@/lib/showError';
 import { useBlocks } from '@/lib/useBlocks';
-import { getUserName } from '@/lib/utils';
+import { useUserName } from '@/lib/useUserName';
 import { signOut } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
-import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useState } from 'react';
+import { Alert, ScrollView, Text, View } from 'react-native';
 
 /** Who you blocked, help and terms, and deleting your account. Opened from Profile. */
 export default function AccountScreen() {
-  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const blocked = useBlocks();
   const [deleting, setDeleting] = useState(false);
@@ -24,8 +23,7 @@ export default function AccountScreen() {
     try {
       await httpsCallable(functions, 'deleteMyAccount')(); // functions/accounts.js
     } catch (error) {
-      console.error('Delete account error:', error);
-      Alert.alert('Your account wasn’t deleted', 'Please check your connection and try again.');
+      showError('Delete account', error, 'Your account wasn’t deleted');
       setDeleting(false);
       return;
     }
@@ -40,9 +38,8 @@ export default function AccountScreen() {
     ]);
 
   return (
-    <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
-      <BackHeader title="Account" />
-      <ScrollView contentContainerStyle={{ paddingBottom: 48, gap: Polished.spacing.lg }} showsVerticalScrollIndicator={false}>
+    <Screen title="Account">
+      <ScrollView contentContainerStyle={[ui.scrollEnd, { gap: Polished.spacing.lg }]} showsVerticalScrollIndicator={false}>
         <View style={ui.card}>
           <Text style={ui.label}>Signed in as</Text>
           <Text style={ui.body}>{user?.email ?? 'App Review'}</Text>
@@ -72,18 +69,10 @@ export default function AccountScreen() {
           <Button variant="dangerOutline" title="Delete my account" loading={deleting} onPress={handleDelete} />
         </View>
       </ScrollView>
-    </View>
+    </Screen>
   );
 }
 
 function BlockedPerson({ uid }: { uid: string }) {
-  const [name, setName] = useState('');
-  useEffect(() => {
-    let mounted = true;
-    getUserName(uid).then((n) => { if (mounted) setName(n); });
-    return () => { mounted = false; };
-  }, [uid]);
-  return <BlockedNote who={uid} name={name} />;
+  return <BlockedNote who={uid} name={useUserName(uid)} />;
 }
-
-const styles = StyleSheet.create({ page: { paddingHorizontal: Polished.spacing.xl } });

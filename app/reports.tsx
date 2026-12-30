@@ -1,16 +1,17 @@
 import BookingTerms from '@/components/BookingTerms';
-import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
+import { Button, CenterMessage, ChipGroup, Screen, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/firebase/config';
-import { Appointment, describeSelections, fetchFlaggedBooking, NO_PRICE, priceText } from '@/lib/appointments';
+import { Appointment, describeService, fetchFlaggedBooking, NO_PRICE, priceText } from '@/lib/appointments';
+import { deleteReview, fetchReviewComment } from '@/lib/reviews';
 import {
-  ChatLine, deleteReview, fetchReportedChat, finishReport, Report, subscribeToNoShows, subscribeToReports, subscribeToSuspended,
+  ChatLine, fetchReportedChat, finishReport, Report, subscribeToNoShows, subscribeToReports, subscribeToSuspended,
   suspendPerson, unsuspendPerson,
 } from '@/lib/safety';
-import { getUserName } from '@/lib/utils';
+import { showError } from '@/lib/showError';
+import { useUserName } from '@/lib/useUserName';
+import { formatShortDate } from '@/lib/utils';
 import { router } from 'expo-router';
-import { doc, getDoc } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,21 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const TABS = ['New', 'Done', 'No-shows'] as const;
 const FROM = { profile: 'their profile', chat: 'a chat', booking: 'a booking', review: 'a review they wrote' };
 
-const run = (action: Promise<unknown>) =>
-  action.catch((error) => {
-    console.error('Reports error:', error);
-    Alert.alert('That didn’t work', 'Please check your connection and try again.');
-  });
-
-function useName(uid: string) {
-  const [name, setName] = useState('');
-  useEffect(() => {
-    let mounted = true;
-    getUserName(uid).then((n) => { if (mounted) setName(n); });
-    return () => { mounted = false; };
-  }, [uid]);
-  return name;
-}
+const run = (action: Promise<unknown>) => action.catch((error) => showError('Reports', error));
 
 /** Admins only: reports to look at, and who gets marked as a no-show. */
 export default function ReportsScreen() {
@@ -59,15 +46,12 @@ export default function ReportsScreen() {
   const list = { contentContainerStyle: { paddingBottom: insets.bottom + Polished.spacing.xxl }, showsVerticalScrollIndicator: false };
 
   return (
-    <View style={[ui.screen, { paddingTop: insets.top + Polished.spacing.lg, paddingHorizontal: Polished.spacing.xl }]}>
-      <BackHeader title="Reports" />
+    <Screen title="Reports">
       {!isAdmin ? (
         <CenterMessage icon="lock-closed-outline" title="Admins only" />
       ) : (
         <>
-          <View style={ui.chipRow}>
-            {TABS.map((t) => <Chip key={t} label={t} selected={t === tab} onPress={() => setTab(t)} />)}
-          </View>
+          <ChipGroup options={TABS} selected={tab} onSelect={setTab} />
           {tab === 'No-shows' ? (
             people.length === 0 ? (
               <CenterMessage icon="checkmark-circle-outline" title="No no-shows" />
@@ -97,15 +81,15 @@ export default function ReportsScreen() {
           )}
         </>
       )}
-    </View>
+    </Screen>
   );
 }
 
 function ReportCard({ report, open, noShows, suspended }: { report: Report; open: boolean; noShows: number; suspended: boolean }) {
   const { user } = useAuth();
   const { about, by, from, refId, reason, details, createdAt } = report;
-  const aboutName = useName(about);
-  const byName = useName(by);
+  const aboutName = useUserName(about);
+  const byName = useUserName(by);
   const [chat, setChat] = useState<ChatLine[] | null>(null);
   const [review, setReview] = useState<string | null | undefined>(undefined);
   const [showBooking, setShowBooking] = useState(false);
@@ -114,8 +98,8 @@ function ReportCard({ report, open, noShows, suspended }: { report: Report; open
   useEffect(() => {
     if (from !== 'review') return;
     let mounted = true;
-    getDoc(doc(db, 'reviews', refId))
-      .then((snap) => { if (mounted) setReview(snap.exists() ? snap.data().comment || 'No comment, just stars.' : null); })
+    fetchReviewComment(refId)
+      .then((comment) => { if (mounted) setReview(comment === '' ? 'No comment, just stars.' : comment); })
       .catch((error) => console.error('Review error:', error));
     return () => { mounted = false; };
   }, [from, refId]);
@@ -134,7 +118,7 @@ function ReportCard({ report, open, noShows, suspended }: { report: Report; open
       </Text>
       <Text style={ui.muted}>
         Sent{aboutMe ? '' : ` by ${byName}`}
-        {createdAt ? ` on ${createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}
+        {createdAt ? ` on ${formatShortDate(createdAt)}` : ''}
         {noShows ? ` · ${noShows} no-show${noShows === 1 ? '' : 's'}` : ''}
       </Text>
       {details ? <Text style={ui.body}>“{details}”</Text> : null}
@@ -187,8 +171,8 @@ function FlaggedBooking({ id }: { id: string }) {
 
 function BookingInfo({ booking }: { booking: Appointment }) {
   const { clientId, techId, status, closedBy, closeReason, note, altTimeRequest, offer } = booking;
-  const customer = useName(clientId);
-  const artist = useName(techId);
+  const customer = useUserName(clientId);
+  const artist = useUserName(techId);
   return (
     <View style={styles.booking}>
       <Text style={[ui.body, { fontWeight: '600' }]}>{customer} booked {artist}</Text>
@@ -200,7 +184,7 @@ function BookingInfo({ booking }: { booking: Appointment }) {
       <BookingTerms
         dateTime={booking.dateTime}
         duration={booking.duration}
-        service={[booking.appointmentType, describeSelections(booking)].filter(Boolean).join(' · ')}
+        service={describeService(booking)}
         price={priceText(booking) === NO_PRICE ? 'No price set' : priceText(booking)}
       />
       {note ? <Text style={ui.body}>{customer}: “{note}”</Text> : null}
@@ -212,7 +196,7 @@ function BookingInfo({ booking }: { booking: Appointment }) {
 
 function NoShowCard({ uid, bookings, suspended }: { uid: string; bookings: string[]; suspended: boolean }) {
   const { user } = useAuth();
-  const name = useName(uid);
+  const name = useUserName(uid);
   const [open, setOpen] = useState(false);
   const count = bookings.length;
   return (

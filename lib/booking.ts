@@ -8,16 +8,19 @@ const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
 /** An artist has this long to answer a request. */
-export const REQUEST_HOURS = 48;
+const REQUEST_HOURS = 48;
 /** A suggested change keeps its time blocked for the customer this long. */
-export const HOLD_HOURS = 24;
+const HOLD_HOURS = 24;
 /** Cancelling this close to the appointment needs a reason. */
-export const LATE_CANCEL_HOURS = 24;
+const LATE_CANCEL_HOURS = 24;
 /** Why everyone else's request closes when the artist picks one. functions/jobs.js has its own copy. */
 export const TAKEN_REASON = 'Someone else got this time.';
 
 /** How long an artist can say it takes, for one booking or as their usual length. The rules allow 15–480 minutes. */
 export const DURATIONS = [30, 45, 60, 75, 90, 120, 150, 180, 240];
+
+/** Which side of a booking someone is on: the customer or the artist. */
+export type Side = 'client' | 'tech';
 
 export type BookingStatus = 'pending' | 'countered' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
 
@@ -52,6 +55,16 @@ export function expiresAt(b: BookingTimes): Date | null {
 export function currentStatus(b: BookingTimes, now = new Date()): BookingStatus {
   const end = expiresAt(b);
   return end && end <= now ? 'expired' : b.status;
+}
+
+/** Booked, and hasn't started yet. */
+export function isUpcoming(b: BookingTimes, now = new Date()): boolean {
+  return b.status === 'confirmed' && b.dateTime > now;
+}
+
+/** Still waiting on an answer, or coming up. */
+export function isOpen(b: BookingTimes, now = new Date()): boolean {
+  return ['pending', 'countered'].includes(currentStatus(b, now)) || isUpcoming(b, now);
 }
 
 export function needsCancelReason(dateTime: Date, now = new Date()): boolean {

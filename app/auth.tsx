@@ -1,7 +1,7 @@
 import ReviewerSignIn from '@/components/ReviewerSignIn';
+import { Button, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
-import { useAuth } from '@/contexts/AuthContext';
-import { Button } from '@/components/ui';
+import { newProfile, useAuth } from '@/contexts/AuthContext';
 import { auth, db } from '@/firebase/config';
 import { openPage } from '@/lib/pages';
 import type { TokenResponse } from 'expo-auth-session';
@@ -35,7 +35,7 @@ async function completeSignIn(
     // First sign-in: create the user doc. Roles are chosen in /setup.
     const existing = await getDoc(doc(db, 'users', user.uid));
     if (!existing.exists()) {
-      await saveProfile({ uid: user.uid, email: user.email, roles: [], profileCompleted: false });
+      await saveProfile(newProfile(user));
     }
   } catch (error: any) {
     if (error.code === 'auth/user-disabled') {
@@ -73,9 +73,9 @@ export default function AuthScreen() {
 
   if (reviewing) {
     return (
-      <View style={styles.container}>
+      <View style={ui.screen}>
         <View style={styles.content}>
-          <Text style={styles.title}>App Review</Text>
+          <Text style={ui.title}>App Review</Text>
           <ReviewerSignIn onBack={() => setReviewing(false)} />
         </View>
       </View>
@@ -83,10 +83,10 @@ export default function AuthScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={ui.screen}>
       <View style={styles.content}>
         <Text style={styles.appName}>Polished</Text>
-        <Text style={styles.title}>Welcome</Text>
+        <Text style={ui.title}>Welcome</Text>
         <Text style={styles.subtitle}>
           Sign in with your Cornell Google account to book or offer nail appointments.
         </Text>
@@ -101,8 +101,8 @@ export default function AuthScreen() {
         <Text style={styles.note}>@cornell.edu accounts only</Text>
         <Text style={styles.note}>
           By signing in, you confirm you’re 18 or older and agree to our{' '}
-          <Text style={styles.link} accessibilityRole="link" onPress={() => openPage('terms')}>Terms</Text> and{' '}
-          <Text style={styles.link} accessibilityRole="link" onPress={() => openPage('privacy')}>Privacy policy</Text>.
+          <Text style={ui.link} accessibilityRole="link" onPress={() => openPage('terms')}>Terms</Text> and{' '}
+          <Text style={ui.link} accessibilityRole="link" onPress={() => openPage('privacy')}>Privacy policy</Text>.
         </Text>
       </View>
       <Text style={styles.review} accessibilityRole="button" onPress={() => setReviewing(true)}>App Review sign-in</Text>
@@ -111,12 +111,9 @@ export default function AuthScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Polished.colors.background },
   content: { flex: 1, padding: Polished.spacing.xl, paddingTop: 100, gap: Polished.spacing.md },
   appName: { ...Polished.typography.caption, color: Polished.colors.primary, fontWeight: '700', letterSpacing: 2, textTransform: 'uppercase' },
-  title: { ...Polished.typography.title, color: Polished.colors.text },
   subtitle: { ...Polished.typography.body, color: Polished.colors.textSecondary, marginBottom: Polished.spacing.xxl, lineHeight: 22 },
   note: { ...Polished.typography.caption, color: Polished.colors.textMuted, textAlign: 'center' },
   review: { ...Polished.typography.caption, color: Polished.colors.textMuted, textAlign: 'center', padding: Polished.spacing.lg, marginBottom: Polished.spacing.xxxl },
-  link: { color: Polished.colors.primaryDark, fontWeight: '600' },
 });

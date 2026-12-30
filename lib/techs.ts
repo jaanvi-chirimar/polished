@@ -2,7 +2,7 @@ import { PRICING_TIER_KEYS } from '@/constants/nailTechOptions';
 import type { NailTechProfile, PricingTier, PricingTierKey } from '@/contexts/AuthContext';
 import { db } from '@/firebase/config';
 import { buildFullName } from '@/lib/utils';
-import { type DocumentData, doc, getDocFromServer } from 'firebase/firestore';
+import { collection, type DocumentData, doc, getDocFromServer, onSnapshot, query, where } from 'firebase/firestore';
 
 /** A nail tech as shown to customers. */
 export type Tech = {
@@ -15,7 +15,7 @@ export type Tech = {
   profile: NailTechProfile;
 };
 
-export function toTech(id: string, data: DocumentData): Tech {
+function toTech(id: string, data: DocumentData): Tech {
   const profile: NailTechProfile = data.nailTechProfile ?? {};
   return {
     id,
@@ -32,6 +32,21 @@ export async function fetchTech(id: string): Promise<Tech | null> {
   const snap = await getDocFromServer(doc(db, 'users', id));
   return snap.exists() ? toTech(snap.id, snap.data()) : null;
 }
+
+/** Every artist, live. Apple's reviewers only get the sample ones, and nobody else sees those. */
+export function subscribeToTechs(samples: boolean, onChange: (techs: Tech[]) => void, onError: () => void) {
+  return onSnapshot(
+    query(collection(db, 'users'), samples ? where('sample', '==', true) : where('roles', 'array-contains', 'nailTech')),
+    (snapshot) => onChange(snapshot.docs.map((d) => toTech(d.id, d.data())).filter((t) => t.isTech && t.isSample === samples)),
+    (error) => {
+      console.error('Error loading techs:', error);
+      onError();
+    }
+  );
+}
+
+/** True while they aren't taking new bookings. */
+export const isPaused = (profile: NailTechProfile | undefined) => !!profile?.availabilities?.paused;
 
 /** Older profiles have no `usePricingTiers` flag: they use tiers if any tier is turned on. */
 export function usesPricingTiers(profile: NailTechProfile | undefined): boolean {

@@ -3,7 +3,10 @@ import { Polished } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import {
+  ActivityIndicator, StyleProp, StyleSheet, Switch, Text, TextInput, TextInputProps, TouchableOpacity, View, ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const c = Polished.colors;
 const s = Polished.spacing;
@@ -11,6 +14,10 @@ type IconName = keyof typeof Ionicons.glyphMap;
 
 export const ui = StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.background },
+  /** Space around a tab's content. Other screens use <Screen>. */
+  tab: { paddingHorizontal: s.xl, paddingTop: 56 },
+  /** Room to scroll past the last thing on a screen. */
+  scrollEnd: { paddingBottom: 48 },
   card: {
     backgroundColor: c.surface,
     borderRadius: Polished.radius.lg,
@@ -24,6 +31,8 @@ export const ui = StyleSheet.create({
   body: { ...Polished.typography.body, color: c.textSecondary },
   caption: { ...Polished.typography.caption, color: c.textSecondary },
   muted: { ...Polished.typography.caption, color: c.textMuted },
+  price: { ...Polished.typography.bodyMedium, color: c.primary, fontWeight: '700' },
+  link: { color: c.primaryDark, fontWeight: '600' },
   label: { ...Polished.typography.bodyMedium, color: c.text, marginBottom: s.md },
   hint: { ...Polished.typography.caption, color: c.textMuted, marginBottom: s.md },
   spaced: { marginTop: s.xl },
@@ -46,6 +55,58 @@ export const ui = StyleSheet.create({
   errorText: { ...Polished.typography.caption, color: c.error, marginTop: -s.md, marginBottom: s.lg },
 });
 
+/** A whole screen with a back arrow and title at the top. `gap` is the space above them. */
+export function Screen({ title, right, gap = s.lg, children }: { title?: string; right?: React.ReactNode; gap?: number; children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[ui.screen, { paddingTop: insets.top + gap, paddingHorizontal: s.xl }]}>
+      <BackHeader title={title} right={right} />
+      {children}
+    </View>
+  );
+}
+
+/** A text box. With `multiline` it starts taller. */
+export function Input({ error, style, ...props }: TextInputProps & { error?: boolean }) {
+  return (
+    <TextInput
+      placeholderTextColor={c.textMuted}
+      {...props}
+      style={[ui.input, props.multiline && ui.textArea, error && ui.inputError, style]}
+    />
+  );
+}
+
+/** What's wrong with the box above it. */
+export function FieldError({ message }: { message?: string }) {
+  return message ? <Text style={ui.errorText}>{message}</Text> : null;
+}
+
+/** An on/off switch in the app's colors. */
+export function Toggle({ value, onChange, disabled, label }: { value: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      disabled={disabled}
+      trackColor={{ false: c.border, true: c.primary }}
+      thumbColor="#fff"
+      accessibilityLabel={label}
+    />
+  );
+}
+
+/** A checkbox with a label. Tap anywhere on it. */
+export function CheckRow({ label, checked, onChange, right }: { label: string; checked: boolean; onChange: (checked: boolean) => void; right?: React.ReactNode }) {
+  return (
+    <TouchableOpacity style={ui.row} onPress={() => onChange(!checked)} activeOpacity={0.8}>
+      <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={22} color={c.primary} />
+      <Text style={[ui.body, { flex: 1, color: c.text }]}>{label}</Text>
+      {right}
+    </TouchableOpacity>
+  );
+}
+
 /** A rounded, tappable pill that can be selected. */
 export function Chip({ label, selected, onPress, disabled }: { label: string; selected?: boolean; onPress?: () => void; disabled?: boolean }) {
   return (
@@ -57,6 +118,29 @@ export function Chip({ label, selected, onPress, disabled }: { label: string; se
     >
       <Text style={[styles.chipText, selected && styles.chipTextSelected, disabled && { color: c.textMuted }]}>{label}</Text>
     </TouchableOpacity>
+  );
+}
+
+/** Chips to pick one from. `label` says what each one shows, if that's not the option itself. */
+export function ChipGroup<T extends string | number>({
+  options,
+  selected,
+  onSelect,
+  label = String,
+  style,
+}: {
+  options: readonly T[];
+  selected: T | null;
+  onSelect: (option: T) => void;
+  label?: (option: T) => string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[ui.chipRow, style]}>
+      {options.map((option) => (
+        <Chip key={option} label={label(option)} selected={selected === option} onPress={() => onSelect(option)} />
+      ))}
+    </View>
   );
 }
 
@@ -117,7 +201,7 @@ export function CenterMessage({ loading, icon, title, subtitle }: { loading?: bo
   );
 }
 
-/** Back arrow, centered title, and an optional item on the right. */
+/** Back arrow, centered title, and an optional item on the right. <Screen> already has one. */
 export function BackHeader({ title, right }: { title?: string; right?: React.ReactNode }) {
   return (
     <View style={styles.header}>

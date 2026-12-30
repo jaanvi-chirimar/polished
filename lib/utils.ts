@@ -39,14 +39,20 @@ export function formatDateTime(dt: Date): string {
   })} at ${dt.toLocaleTimeString([], { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' })}${isOutsideIthacaTime(dt) ? ' ET' : ''}`;
 }
 
-/** Chat thread ID for two users: their uids sorted and joined, so both always get the same thread. */
-export function getThreadId(uid1: string, uid2: string): string {
-  return [uid1, uid2].sort().join('_');
+/** "Jan 5" */
+export function formatShortDate(date: Date): string {
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** The other person's uid in a chat thread. */
-export function otherParticipant(threadId: string, myUid: string): string {
-  return threadId.split('_').find((id) => id !== myUid) ?? myUid;
+/** A Firestore time as a Date. Null if it's missing, or was only just written. */
+export function toDate(time: { toDate?: () => Date } | null | undefined): Date | null {
+  return time?.toDate?.() ?? null;
+}
+
+/** An Instagram name as typed, with exactly one @ in front. */
+export function toHandle(text: string): string {
+  const name = text.replace(/^@+/, '');
+  return name ? `@${name}` : '';
 }
 
 /** Adds the item if missing, removes it if present. */

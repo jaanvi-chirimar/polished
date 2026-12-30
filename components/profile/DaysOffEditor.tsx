@@ -1,3 +1,4 @@
+import PickerButton from '@/components/profile/PickerButton';
 import { ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { Day, DaysOff, addDays, formatDay, ithacaDay, toDay } from '@/lib/time';
@@ -37,13 +38,9 @@ export default function DaysOffEditor({ daysOff, onChange }: { daysOff: DaysOff[
               {(['from', 'to'] as const).map((field) => (
                 <View key={field} style={ui.row}>
                   {field === 'to' && <Text style={ui.muted}>to</Text>}
-                  <TouchableOpacity
-                    style={[styles.day, open?.field === field && styles.dayOpen]}
-                    onPress={() => setEditing(open?.field === field ? null : { index, field })}
-                    activeOpacity={0.8}
-                  >
+                  <PickerButton open={open?.field === field} onPress={() => setEditing(open?.field === field ? null : { index, field })}>
                     <Text style={[ui.caption, { color: Polished.colors.text }]}>{formatDay(off[field])}</Text>
-                  </TouchableOpacity>
+                  </PickerButton>
                 </View>
               ))}
               <TouchableOpacity
@@ -87,13 +84,4 @@ export default function DaysOffEditor({ daysOff, onChange }: { daysOff: DaysOff[
 const styles = StyleSheet.create({
   picker: { alignSelf: 'center' }, // always 320 wide, so on small phones it needs the card's padding on both sides
   row: { marginBottom: Polished.spacing.sm },
-  day: {
-    paddingHorizontal: Polished.spacing.md,
-    paddingVertical: 6,
-    borderRadius: Polished.radius.md,
-    borderWidth: 1,
-    borderColor: Polished.colors.border,
-    backgroundColor: Polished.colors.background,
-  },
-  dayOpen: { borderColor: Polished.colors.primary },
 });

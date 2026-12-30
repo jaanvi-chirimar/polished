@@ -1,17 +1,17 @@
 import FormScroll from '@/components/FormScroll';
 import PhotoEditor from '@/components/PhotoEditor';
-import { FieldError } from '@/components/profile/ProfileFields';
-import { BackHeader, Button, CenterMessage, ui } from '@/components/ui';
+import { Button, CenterMessage, FieldError, Input, Screen, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
 import { Application, MAX_BIO, MAX_PHOTOS, MIN_BIO, MIN_PHOTOS, sendApplication, useMyApplication } from '@/lib/applications';
 import { checkWords } from '@/lib/checkWords';
 import { turnOnNotifications } from '@/lib/notifications';
 import { useUploadCleanup } from '@/lib/portfolio';
-import { buildFullName } from '@/lib/utils';
+import { showError } from '@/lib/showError';
+import { buildFullName, toHandle } from '@/lib/utils';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** "Become a nail artist": the application. An admin reviews it in /admin. */
@@ -25,8 +25,7 @@ export default function ApplyScreen() {
   const canApply = !isTech && (!application || application.status === 'declined');
 
   return (
-    <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
-      <BackHeader title="Become a nail artist" />
+    <Screen title="Become a nail artist">
       {!canApply ? (
         <>
           <CenterMessage
@@ -43,7 +42,7 @@ export default function ApplyScreen() {
       ) : (
         <ApplicationForm profile={userProfile} previous={application} />
       )}
-    </View>
+    </Screen>
   );
 }
 
@@ -79,16 +78,15 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
       turnOnNotifications(user.uid, { ask: true });
     } catch (error) {
       keepPhotos(savedPhotos);
-      console.error('Application error:', error);
-      Alert.alert('Couldn’t send', 'Please check your connection and try again.');
+      showError('Application', error, 'Couldn’t send');
       setSending(false);
     }
   };
 
   return (
-    <FormScroll contentContainerStyle={styles.content}>
+    <FormScroll contentContainerStyle={ui.scrollEnd}>
       {previous?.declineReason ? (
-        <View style={[ui.card, styles.gap]}>
+        <View style={[ui.card, { marginBottom: Polished.spacing.lg }]}>
           <Text style={[ui.label, { marginBottom: 4 }]}>What to fix</Text>
           <Text style={ui.body}>{previous.declineReason}</Text>
         </View>
@@ -96,10 +94,9 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
 
       <Text style={ui.label}>About your nails *</Text>
       <Text style={ui.hint}>How long have you done nails, and what are you best at?</Text>
-      <TextInput
-        style={[ui.input, ui.textArea, showErrors && bioError ? ui.inputError : null]}
+      <Input
+        error={showErrors && !!bioError}
         placeholder="I’ve been doing nails for 2 years, mostly gel sets for friends. I’m best at…"
-        placeholderTextColor={Polished.colors.textMuted}
         value={bio}
         onChangeText={setBio}
         maxLength={MAX_BIO}
@@ -109,15 +106,10 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
 
       <Text style={ui.label}>Instagram (optional)</Text>
       <Text style={ui.hint}>This helps us see the photos are yours.</Text>
-      <TextInput
-        style={ui.input}
+      <Input
         placeholder="@yourhandle"
-        placeholderTextColor={Polished.colors.textMuted}
         value={instagram}
-        onChangeText={(text) => {
-          const handle = text.replace(/^@+/, '');
-          setInstagram(handle ? `@${handle}` : '');
-        }}
+        onChangeText={(text) => setInstagram(toHandle(text))}
         maxLength={60}
         autoCapitalize="none"
         autoCorrect={false}
@@ -132,9 +124,3 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
     </FormScroll>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { paddingHorizontal: Polished.spacing.xl },
-  content: { paddingBottom: 48 },
-  gap: { marginBottom: Polished.spacing.lg },
-});

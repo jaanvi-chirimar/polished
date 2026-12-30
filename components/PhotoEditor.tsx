@@ -1,3 +1,4 @@
+import { ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { deleteRemovedPhotos, PhotoFolder, pickAndUploadPhotos } from '@/lib/portfolio';
 import { Ionicons } from '@expo/vector-icons';
@@ -56,7 +57,7 @@ export default function PhotoEditor({
 
   return (
     <>
-      {hasCover && photos.length > 1 && <Text style={styles.hint}>Tap a photo to make it your cover.</Text>}
+      {hasCover && photos.length > 1 && <Text style={ui.hint}>Tap a photo to make it your cover.</Text>}
       <View style={styles.grid}>
         {photos.map((url, idx) => (
           <View key={url}>
@@ -101,7 +102,6 @@ export default function PhotoEditor({
 const THUMB_SIZE = 100;
 
 const styles = StyleSheet.create({
-  hint: { ...Polished.typography.caption, color: Polished.colors.textMuted, marginBottom: Polished.spacing.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Polished.spacing.sm, marginBottom: Polished.spacing.lg },
   thumb: { width: THUMB_SIZE, height: THUMB_SIZE, borderRadius: Polished.radius.md, backgroundColor: Polished.colors.surface },
   removeIcon: { position: 'absolute', top: 4, right: 4 },

@@ -47,6 +47,11 @@ export interface UserProfile {
   createdAt?: Date;
 }
 
+/** Where everyone starts at their first sign-in. */
+export function newProfile(user: User): UserProfile {
+  return { uid: user.uid, email: user.email, roles: [], profileCompleted: false };
+}
+
 interface AuthContextType {
   user: User | null;
   userProfile: UserProfile | null;

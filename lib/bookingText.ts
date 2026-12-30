@@ -1,6 +1,6 @@
 /** How a booking's status reads to each person. */
 import type { Appointment } from '@/lib/appointments';
-import { TAKEN_REASON, currentStatus, expiresAt } from '@/lib/booking';
+import { TAKEN_REASON, currentStatus, expiresAt, isUpcoming, type Side } from '@/lib/booking';
 import { formatDateTime } from '@/lib/utils';
 
 export type StatusText = {
@@ -10,7 +10,7 @@ export type StatusText = {
   tone: 'action' | 'good' | 'muted';
 };
 
-export function statusText(appt: Appointment, as: 'client' | 'tech', now: Date): StatusText {
+export function statusText(appt: Appointment, as: Side, now: Date): StatusText {
   const name = appt.otherName;
   const mine = appt.closedBy === as;
   const reason = appt.closeReason ? `“${appt.closeReason}”` : undefined;
@@ -27,7 +27,7 @@ export function statusText(appt: Appointment, as: 'client' | 'tech', now: Date):
         ? { title: `${name} suggested a change`, text: `It’s held for you until ${until}.`, tone: 'action' }
         : { title: `Waiting for ${name}`, text: `This time is held for them until ${until}.`, tone: 'muted' };
     case 'confirmed':
-      return appt.dateTime > now ? { title: 'Booked', tone: 'good' } : { title: 'Done', tone: 'muted' };
+      return isUpcoming(appt, now) ? { title: 'Booked', tone: 'good' } : { title: 'Done', tone: 'muted' };
     case 'declined':
       // Only artists decline.
       if (as === 'tech' && appt.closeReason === TAKEN_REASON) return { title: 'You booked someone else for this time', tone: 'muted' };

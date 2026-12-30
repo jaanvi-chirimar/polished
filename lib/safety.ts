@@ -10,6 +10,7 @@
  */
 import { db } from '@/firebase/config';
 import { closeOpenBookingsWith } from '@/lib/appointments';
+import { toDate } from '@/lib/utils';
 import {
   collection, deleteDoc, doc, getDocsFromServer, limitToLast, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
@@ -89,7 +90,7 @@ export function subscribeToReports(status: 'open' | 'done', onChange: (reports: 
     query(collection(db, 'reports'), where('status', '==', status)),
     (snap) => {
       const age = (r: Report) => r.createdAt?.getTime() ?? 0;
-      const reports = snap.docs.map((d) => ({ ...d.data(), id: d.id, createdAt: d.data().createdAt?.toDate?.() ?? null }) as Report);
+      const reports = snap.docs.map((d) => ({ ...d.data(), id: d.id, createdAt: toDate(d.data().createdAt) }) as Report);
       onChange(reports.sort((a, b) => (status === 'open' ? age(a) - age(b) : age(b) - age(a))));
     },
     (error) => {
@@ -122,8 +123,6 @@ export async function fetchReportedChat(threadId: string): Promise<ChatLine[]> {
   const snap = await getDocsFromServer(query(collection(db, 'threads', threadId, 'messages'), orderBy('createdAt'), limitToLast(50)));
   return snap.docs.map((d) => ({ id: d.id, senderId: d.data().senderId, text: d.data().text }));
 }
-
-export const deleteReview = (id: string) => deleteDoc(doc(db, 'reviews', id));
 
 export function subscribeToSuspended(onChange: (uids: Set<string>) => void) {
   return onSnapshot(

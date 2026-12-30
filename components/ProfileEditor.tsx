@@ -1,29 +1,22 @@
 import ApplicationCard from '@/components/ApplicationCard';
 import FormScroll from '@/components/FormScroll';
-import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
-  ChipSelect,
-  FieldError,
+  HoursEditor,
   LocationPicker,
   NameFields,
+  PaymentMethodsPicker,
   PoliciesEditor,
+  PortfolioEditor,
+  PreferencesPicker,
   PricingEditor,
   RemovalAddOnEditor,
   ServicesFields,
   UsualLengthPicker,
 } from '@/components/profile/ProfileFields';
 import DaysOffEditor from '@/components/profile/DaysOffEditor';
-import ScheduleEditor from '@/components/profile/ScheduleEditor';
-import { Button, ui as fs } from '@/components/ui';
-import {
-  CUSTOMER_PREFERENCES_OPTIONS,
-  DESIGNS_LABEL,
-  PAYMENT_METHOD_OPTIONS,
-  PREFERENCES_HINT,
-  PRICING_TIER_KEYS,
-  TOOLS_LABEL,
-} from '@/constants/nailTechOptions';
+import { Button, Toggle, ui } from '@/components/ui';
+import { DESIGNS_LABEL, PRICING_TIER_KEYS, TOOLS_LABEL } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
 import { useAuth, UserType } from '@/contexts/AuthContext';
 import { auth } from '@/firebase/config';
@@ -37,6 +30,7 @@ import {
   useProfileForm,
   validateProfile,
 } from '@/lib/profileForm';
+import { showError } from '@/lib/showError';
 import { formatDaysOff, formatSchedule } from '@/lib/time';
 import { buildFullName, toggleInList } from '@/lib/utils';
 import { Ionicons } from '@expo/vector-icons';
@@ -44,7 +38,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SectionId =
@@ -148,8 +142,7 @@ export default function ProfileEditor() {
         nailTechProfile: { ...tech, availabilities: { schedule: {}, ...tech?.availabilities, paused } },
       });
     } catch (error) {
-      console.error('Pause error:', error);
-      Alert.alert('That didn’t work', 'Please check your connection and try again.');
+      showError('Pause', error);
     } finally {
       setSaving(false);
     }
@@ -177,7 +170,7 @@ export default function ProfileEditor() {
   const section = (id: SectionId, title: string, preview: string, body: React.ReactNode) => {
     const open = !editing || expanded === id;
     return (
-      <View style={[fs.card, styles.section]}>
+      <View style={[ui.card, styles.section]}>
         {editing ? (
           <TouchableOpacity
             style={styles.collapsibleHeader}
@@ -221,7 +214,7 @@ export default function ProfileEditor() {
 
   return (
     <FormScroll
-      style={styles.container}
+      style={ui.screen}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + Polished.spacing.lg }]}
     >
       <View style={styles.header}>
@@ -240,11 +233,11 @@ export default function ProfileEditor() {
 
       {!editing && (
         <View style={styles.hero}>
-          <Text style={styles.heroTitle}>{fullName || 'Profile'}</Text>
+          <Text style={[ui.title, { textAlign: 'center' }]}>{fullName || 'Profile'}</Text>
           {form.location ? (
-            <View style={styles.heroLocationRow}>
+            <View style={[ui.row, { gap: 4 }]}>
               <Ionicons name="location-outline" size={13} color={Polished.colors.textMuted} />
-              <Text style={styles.heroLocation}>{form.location}</Text>
+              <Text style={ui.muted}>{form.location}</Text>
             </View>
           ) : null}
           <View style={styles.heroBadgeRow}>
@@ -263,21 +256,14 @@ export default function ProfileEditor() {
       )}
 
       {!editing && isSavedTech && (
-        <View style={[fs.card, fs.row, styles.section]}>
+        <View style={[ui.card, ui.row, styles.section]}>
           <View style={{ flex: 1 }}>
-            <Text style={[fs.label, { marginBottom: 2 }]}>Taking bookings</Text>
-            <Text style={fs.caption}>
+            <Text style={[ui.label, { marginBottom: 2 }]}>Taking bookings</Text>
+            <Text style={ui.caption}>
               {form.paused ? 'Paused. People can see you but not book.' : 'Turn this off to take a break.'}
             </Text>
           </View>
-          <Switch
-            value={!form.paused}
-            onValueChange={(on) => setPaused(!on)}
-            disabled={saving}
-            trackColor={{ false: Polished.colors.border, true: Polished.colors.primary }}
-            thumbColor="#fff"
-            accessibilityLabel="Taking bookings"
-          />
+          <Toggle label="Taking bookings" value={!form.paused} onChange={(on) => setPaused(!on)} disabled={saving} />
         </View>
       )}
 
@@ -301,7 +287,7 @@ export default function ProfileEditor() {
                 );
               })}
             </View>
-            <Text style={fs.hint}>Choose at least one. You can be both.</Text>
+            <Text style={ui.hint}>Choose at least one. You can be both.</Text>
           </>
         ))}
 
@@ -323,10 +309,7 @@ export default function ProfileEditor() {
 
       {isCustomer &&
         section('prefs', 'Style', form.preferences.join(', ') || 'None selected', editing ? (
-          <>
-            <Text style={fs.hint}>{PREFERENCES_HINT}</Text>
-            <ChipSelect options={CUSTOMER_PREFERENCES_OPTIONS} selected={form.preferences} onChange={(v) => set('preferences', v)} />
-          </>
+          <PreferencesPicker form={form} set={set} />
         ) : (
           <ReadOnlyChips items={form.preferences} empty="None selected" />
         ))}
@@ -347,34 +330,29 @@ export default function ProfileEditor() {
 
           {section('hours', 'Available Hours', schedule || 'Not set', editing ? (
             <>
-              <Text style={fs.hint}>Tap + to add hours for a day. Tap a time to change it.</Text>
-              <ScheduleEditor schedule={form.schedule} appointmentMinutes={form.appointmentMinutes} onChange={(s) => set('schedule', s)} />
-              <View style={{ height: Polished.spacing.lg }} />
-              <FieldError message={errors.availability} />
+              <Text style={ui.hint}>Tap + to add hours for a day. Tap a time to change it.</Text>
+              <HoursEditor form={form} set={set} errors={errors} />
               <UsualLengthPicker form={form} set={set} />
-              <Text style={fs.label}>Days off</Text>
-              <Text style={fs.hint}>Nobody can ask for these days. Bookings you already accepted stay.</Text>
+              <Text style={ui.label}>Days off</Text>
+              <Text style={ui.hint}>Nobody can ask for these days. Bookings you already accepted stay.</Text>
               <DaysOffEditor daysOff={form.daysOff} onChange={(d) => set('daysOff', d)} />
             </>
           ) : (
             <>
-              <Text style={schedule ? styles.readOnlyText : styles.readOnlyTextMuted}>{schedule || 'Not set'}</Text>
+              <Text style={schedule ? ui.body : styles.notSet}>{schedule || 'Not set'}</Text>
               <Text style={styles.viewLabel}>Usual length</Text>
-              <Text style={styles.readOnlyText}>{formatDuration(form.appointmentMinutes)}</Text>
+              <Text style={ui.body}>{formatDuration(form.appointmentMinutes)}</Text>
               {form.daysOff.length > 0 && (
                 <>
                   <Text style={styles.viewLabel}>Days off</Text>
-                  <Text style={styles.readOnlyText}>{form.daysOff.map(formatDaysOff).join(', ')}</Text>
+                  <Text style={ui.body}>{form.daysOff.map(formatDaysOff).join(', ')}</Text>
                 </>
               )}
             </>
           ))}
 
           {section('portfolio', 'Portfolio', form.portfolio.length ? `${form.portfolio.length} photo${form.portfolio.length !== 1 ? 's' : ''}` : 'No photos yet', editing ? (
-            <>
-              <PhotoEditor uid={user.uid} photos={form.portfolio} onChange={(p) => set('portfolio', p)} />
-              <FieldError message={errors.portfolio} />
-            </>
+            <PortfolioEditor uid={user.uid} form={form} set={set} errors={errors} />
           ) : form.portfolio.length > 0 ? (
             <View style={styles.portfolioGrid}>
               {form.portfolio.map((url) => (
@@ -382,7 +360,7 @@ export default function ProfileEditor() {
               ))}
             </View>
           ) : (
-            <Text style={styles.readOnlyTextMuted}>No photos yet. Tap Edit to add your work.</Text>
+            <Text style={styles.notSet}>No photos yet. Tap Edit to add your work.</Text>
           ))}
 
           {section('pricing', 'Pricing', form.usePricingTiers ? tierSummary.map((k) => `${form.pricingTiers[k].name} $${form.pricingTiers[k].price}`).join(', ') || 'Not set' : startingPrice, editing ? (
@@ -393,25 +371,25 @@ export default function ProfileEditor() {
                 const tier = form.pricingTiers[k];
                 return (
                   <View key={k} style={styles.tierRow}>
-                    <Text style={styles.readOnlyText}>{tier.name}</Text>
-                    <Text style={styles.tierPrice}>${tier.price}</Text>
+                    <Text style={ui.body}>{tier.name}</Text>
+                    <Text style={ui.price}>${tier.price}</Text>
                   </View>
                 );
               })
             ) : (
-              <Text style={styles.readOnlyTextMuted}>No tiers turned on</Text>
+              <Text style={styles.notSet}>No tiers turned on</Text>
             )
           ) : (
             <>
-              <Text style={form.startingPrice ? styles.readOnlyText : styles.readOnlyTextMuted}>{startingPrice}</Text>
-              {form.pricingDescription ? <Text style={fs.caption}>{form.pricingDescription}</Text> : null}
+              <Text style={form.startingPrice ? ui.body : styles.notSet}>{startingPrice}</Text>
+              {form.pricingDescription ? <Text style={ui.caption}>{form.pricingDescription}</Text> : null}
             </>
           ))}
 
           {section('addons', 'Add-ons', form.removalAddOnEnabled ? `Gel removal $${form.removalAddOnPrice}` : 'None', editing ? (
             <RemovalAddOnEditor form={form} set={set} />
           ) : (
-            <Text style={styles.readOnlyText}>
+            <Text style={ui.body}>
               {form.removalAddOnEnabled ? `Gel removal: $${form.removalAddOnPrice}` : 'None'}
             </Text>
           ))}
@@ -421,19 +399,16 @@ export default function ProfileEditor() {
           ) : (
             <>
               <Text style={styles.viewLabel}>Reschedule</Text>
-              <Text style={styles.readOnlyText}>{form.reschedulePolicy || 'Not set'}</Text>
+              <Text style={ui.body}>{form.reschedulePolicy || 'Not set'}</Text>
               <Text style={styles.viewLabel}>Late</Text>
-              <Text style={styles.readOnlyText}>{form.latePolicy || 'Not set'}</Text>
+              <Text style={ui.body}>{form.latePolicy || 'Not set'}</Text>
             </>
           ))}
 
           {section('payment', 'Payment', form.paymentMethods.join(', ') || 'Not specified', editing ? (
-            <>
-              <ChipSelect options={PAYMENT_METHOD_OPTIONS} selected={form.paymentMethods} onChange={(v) => set('paymentMethods', v)} />
-              <FieldError message={errors.payment} />
-            </>
+            <PaymentMethodsPicker form={form} set={set} errors={errors} />
           ) : (
-            <Text style={form.paymentMethods.length ? styles.readOnlyText : styles.readOnlyTextMuted}>
+            <Text style={form.paymentMethods.length ? ui.body : styles.notSet}>
               {form.paymentMethods.join(', ') || 'Not specified'}
             </Text>
           ))}
@@ -441,7 +416,7 @@ export default function ProfileEditor() {
           {section('limit', 'Booking Limit', form.maxAppointmentsPerWeek ? `${form.maxAppointmentsPerWeek}/week` : 'Unlimited', editing ? (
             <BookingLimitStepper form={form} set={set} />
           ) : (
-            <Text style={styles.readOnlyText}>
+            <Text style={ui.body}>
               {form.maxAppointmentsPerWeek ? `${form.maxAppointmentsPerWeek} per week` : 'Unlimited'}
             </Text>
           ))}
@@ -483,7 +458,7 @@ function InfoRow({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: s
 }
 
 function ReadOnlyChips({ items, empty }: { items: string[]; empty: string }) {
-  if (items.length === 0) return <Text style={styles.readOnlyTextMuted}>{empty}</Text>;
+  if (items.length === 0) return <Text style={styles.notSet}>{empty}</Text>;
   return (
     <View style={styles.chipRowCompact}>
       {items.map((item) => (
@@ -498,7 +473,6 @@ function ReadOnlyChips({ items, empty }: { items: string[]; empty: string }) {
 const c = Polished.colors;
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: c.background },
   content: { paddingHorizontal: Polished.spacing.xl, paddingBottom: 40 },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: Polished.spacing.xl },
   headerSide: { width: 50, alignItems: 'flex-end' },
@@ -509,9 +483,6 @@ const styles = StyleSheet.create({
   noticeError: { backgroundColor: c.error + '15', borderColor: c.error + '40' },
   noticeText: { ...Polished.typography.caption, fontWeight: '500', flex: 1 },
   hero: { alignItems: 'center', gap: Polished.spacing.sm, paddingVertical: Polished.spacing.lg, marginBottom: Polished.spacing.lg },
-  heroTitle: { ...Polished.typography.title, color: c.text, textAlign: 'center' },
-  heroLocationRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  heroLocation: { ...Polished.typography.caption, color: c.textMuted },
   heroBadgeRow: { flexDirection: 'row', gap: Polished.spacing.sm },
   heroBadge: { paddingHorizontal: Polished.spacing.md, paddingVertical: 4, borderRadius: Polished.radius.xl, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
   heroBadgeTech: { backgroundColor: c.primary + '15', borderColor: c.primary + '60' },
@@ -524,14 +495,12 @@ const styles = StyleSheet.create({
   viewLabel: { fontSize: 12, fontWeight: '600', color: c.textMuted, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: Polished.spacing.lg, marginBottom: Polished.spacing.sm },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: Polished.spacing.sm, paddingVertical: Polished.spacing.sm, borderBottomWidth: 1, borderBottomColor: c.borderLight },
   infoRowText: { ...Polished.typography.body, color: c.textSecondary, flex: 1 },
-  readOnlyText: { ...Polished.typography.body, color: c.textSecondary },
-  readOnlyTextMuted: { ...Polished.typography.body, color: c.textMuted },
+  notSet: { ...Polished.typography.body, color: c.textMuted },
   bioText: { ...Polished.typography.body, color: c.textSecondary, lineHeight: 22 },
   chipRowCompact: { flexDirection: 'row', flexWrap: 'wrap', gap: Polished.spacing.sm },
   chipReadOnly: { paddingHorizontal: Polished.spacing.md, paddingVertical: 5, borderRadius: Polished.radius.xl, backgroundColor: c.accent + '25', borderWidth: 1, borderColor: c.accent + '60' },
   chipReadOnlyText: { fontSize: 13, fontWeight: '500', color: c.primaryDark },
   tierRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Polished.spacing.xs },
-  tierPrice: { ...Polished.typography.bodyMedium, color: c.primary, fontWeight: '700' },
   portfolioGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Polished.spacing.sm },
   portfolioThumb: { width: 100, height: 100, borderRadius: Polished.radius.md, backgroundColor: c.surface },
   roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Polished.spacing.md, marginBottom: Polished.spacing.sm },

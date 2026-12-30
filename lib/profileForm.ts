@@ -1,5 +1,5 @@
 /**
- * The profile form shared by setup.tsx and ProfileEditor.tsx:
+ * The profile form shared by SetupWizard.tsx and ProfileEditor.tsx:
  * its fields, how it's filled from a saved profile, how it turns back
  * into a profile, and the rules for required fields.
  */

@@ -1,11 +1,11 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { initializeApp } from "firebase/app";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { initializeApp } from 'firebase/app';
 // @ts-ignore — getReactNativePersistence exists in the RN bundle; TS types use the web bundle
-import { getAuth, getReactNativePersistence, initializeAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-import { getFunctions } from "firebase/functions";
-import { getStorage } from "firebase/storage";
-import { Platform } from "react-native";
+import { getAuth, getReactNativePersistence, initializeAuth } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
+import { getFunctions } from 'firebase/functions';
+import { getStorage } from 'firebase/storage';
+import { Platform } from 'react-native';
 
 
 export const firebaseConfig = {
@@ -23,7 +23,7 @@ const app = initializeApp(firebaseConfig);
 // getReactNativePersistence only exists in Firebase's React Native bundle,
 // so web uses the default browser auth instead.
 export const auth =
-  Platform.OS === "web"
+  Platform.OS === 'web'
     ? getAuth(app)
     : initializeAuth(app, {
         persistence: getReactNativePersistence(AsyncStorage),

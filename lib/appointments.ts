@@ -10,12 +10,12 @@ import { REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { db } from '@/firebase/config';
 import {
   TAKEN_REASON,
-  currentStatus, endOf, isBlocking, needsCancelReason, overlaps, type BookingStatus, type Busy, type Offer,
+  currentStatus, endOf, isBlocking, isOpen, needsCancelReason, overlaps, type BookingStatus, type Busy, type Offer, type Side,
 } from '@/lib/booking';
-import { getUserName } from '@/lib/utils';
+import { getUserName, toDate } from '@/lib/utils';
 import {
   collection, deleteField, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction,
-  serverTimestamp, setDoc, Timestamp, updateDoc, where, type DocumentData, type Transaction,
+  serverTimestamp, setDoc, Timestamp, updateDoc, where, type DocumentData, type QueryConstraint, type Transaction,
 } from 'firebase/firestore';
 
 export type Appointment = {
@@ -44,7 +44,7 @@ export type Appointment = {
   inspo?: string[];
   altTimeRequest?: string;
   offer?: Offer;
-  closedBy?: 'client' | 'tech';
+  closedBy?: Side;
   closeReason?: string;
   clientCalendarEventId?: string;
   techCalendarEventId?: string;
@@ -86,7 +86,7 @@ function toAppointment(id: string, data: DocumentData, otherName = ''): Appointm
   const booking = {
     status: (status || 'pending') as BookingStatus,
     dateTime: dateTime.toDate() as Date,
-    createdAt: (createdAt?.toDate?.() ?? null) as Date | null,
+    createdAt: toDate(createdAt),
     offer: offer ? ({ ...offer, dateTime: offer.dateTime.toDate(), sentAt: offer.sentAt.toDate() } as Offer) : undefined,
   };
   return { ...rest, id, ...booking, status: currentStatus(booking), otherName } as Appointment;
@@ -103,7 +103,7 @@ const ESTIMATE = { serverTimestamps: 'estimate' } as const;
  * with the other person's name filled in. Returns the unsubscribe function.
  */
 export function subscribeToAppointments(
-  as: 'client' | 'tech',
+  as: Side,
   uid: string,
   onChange: (appointments: Appointment[]) => void,
   onError?: (error: Error) => void
@@ -156,22 +156,22 @@ export async function fetchFlaggedBooking(id: string): Promise<Appointment | nul
   return snap.exists() ? toAppointment(id, snap.data()) : null;
 }
 
-/** Live times an artist is booked or held. */
-export function subscribeToBusy(techId: string, onChange: (busy: Busy[]) => void) {
+function followBusy(filters: QueryConstraint[], onChange: (busy: Busy[]) => void) {
   return onSnapshot(
-    query(collection(db, 'busy'), where('techId', '==', techId)),
+    query(collection(db, 'busy'), ...filters),
     (snap) => onChange(snap.docs.map((d) => toBusy(d.id, d.data(ESTIMATE)))),
     (error) => console.error('Busy times listener:', error)
   );
 }
 
+/** Live times an artist is booked or held. */
+export function subscribeToBusy(techId: string, onChange: (busy: Busy[]) => void) {
+  return followBusy([where('techId', '==', techId)], onChange);
+}
+
 /** Everyone's busy times that end between now and `until`, live. For "Available today". */
 export function subscribeToAllBusy(until: Date, onChange: (busy: Busy[]) => void) {
-  return onSnapshot(
-    query(collection(db, 'busy'), where('end', '>', new Date()), where('end', '<', until)),
-    (snap) => onChange(snap.docs.map((d) => toBusy(d.id, d.data(ESTIMATE)))),
-    (error) => console.error('Busy times listener:', error)
-  );
+  return followBusy([where('end', '>', new Date()), where('end', '<', until)], onChange);
 }
 
 /** Null if there isn't one, or you can't see it yet. */
@@ -199,7 +199,7 @@ export async function requestBooking(request: BookingRequest): Promise<string> {
       (a) =>
         a.techId === techId &&
         a.dateTime.getTime() === dateTime.getTime() &&
-        ['pending', 'countered', 'confirmed'].includes(a.status)
+        isOpen(a)
     );
   if (already) throw new BookingError('You already asked for this time. It’s in your bookings.');
 
@@ -348,7 +348,7 @@ async function readAppointment(tx: Transaction, id: string): Promise<Appointment
  * Ends a booking and frees its time: an artist saying no, or either person cancelling.
  * A confirmed booking within 24 hours needs a reason.
  */
-export async function closeBooking(appt: Appointment, by: 'client' | 'tech', reason = '') {
+export async function closeBooking(appt: Appointment, by: Side, reason = '') {
   await runTransaction(db, async (tx) => {
     const current = await readAppointment(tx, appt.id);
     // The other person may have answered while this was open.
@@ -373,13 +373,13 @@ export async function closeOpenBookingsWith(me: string, who: string) {
     const found = await getDocsFromServer(query(collection(db, 'appointments'), where(mine, '==', me), where(theirs, '==', who)));
     const open = found.docs
       .map((d) => toAppointment(d.id, d.data()))
-      .filter((a) => ['pending', 'countered'].includes(a.status) || (a.status === 'confirmed' && a.dateTime > new Date()));
+      .filter((a) => isOpen(a));
     // Within 24 hours a reason is required, and this one doesn't say they were blocked.
     for (const appt of open) await closeBooking(appt, by, appt.status === 'confirmed' ? 'No reason given.' : '');
   }
 }
 
-export async function markInCalendar(id: string, as: 'client' | 'tech') {
+export async function markInCalendar(id: string, as: Side) {
   await updateDoc(appointmentRef(id), { [as === 'tech' ? 'techCalendarEventId' : 'clientCalendarEventId']: 'added' });
 }
 
@@ -396,6 +396,11 @@ export function describeSelections(appt: Appointment): string {
   if (tierName) parts.push(withPrice(tierName, agreed ? undefined : appt.tierPrice));
   if (appt.addOns?.includes('removal') && appt.appointmentType !== REMOVAL_ONLY) parts.push(withPrice('Gel removal', agreed ? undefined : appt.removalPrice));
   return parts.join(' · ');
+}
+
+/** Everything they're getting, e.g. "Full Set · Minimal ($40)". */
+export function describeService(appt: Appointment): string {
+  return [appt.appointmentType, describeSelections(appt)].filter(Boolean).join(' · ');
 }
 
 /** The exact total, or null if there isn't one yet. */

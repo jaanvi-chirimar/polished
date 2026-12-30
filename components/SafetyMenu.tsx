@@ -2,19 +2,17 @@ import { Button, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { blockPerson, ReportSource, unblockPerson } from '@/lib/safety';
+import { showError } from '@/lib/showError';
 import { useBlocks } from '@/lib/useBlocks';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 
-const failed = (error: unknown) => {
-  console.error('Block error:', error);
-  Alert.alert('That didn’t work', 'Please check your connection and try again.');
-};
+const failed = (error: unknown) => showError('Block', error);
 
 /** Asks first, then blocks. */
-export function confirmBlock(me: string, who: string, name: string, { onStart, onDone }: { onStart?: () => void; onDone?: () => void } = {}) {
+function confirmBlock(me: string, who: string, name: string, setWorking: (working: boolean) => void) {
   Alert.alert(
     `Block ${name}?`,
     'You won’t be able to message or book each other. Any open or upcoming bookings you have together are cancelled. We don’t tell them you blocked them.',
@@ -24,8 +22,8 @@ export function confirmBlock(me: string, who: string, name: string, { onStart, o
         text: 'Block',
         style: 'destructive',
         onPress: () => {
-          onStart?.();
-          blockPerson(me, who).catch(failed).finally(onDone);
+          setWorking(true);
+          blockPerson(me, who).catch(failed).finally(() => setWorking(false));
         },
       },
     ]
@@ -44,11 +42,7 @@ export default function SafetyMenu({ who, name, from, refId = '' }: { who: strin
       { text: 'Report', onPress: () => router.push({ pathname: '/report', params: { about: who, name, from, refId } }) },
       blocked.includes(who)
         ? { text: 'Unblock', onPress: () => { unblockPerson(user.uid, who).catch(failed); } }
-        : {
-            text: 'Block',
-            style: 'destructive',
-            onPress: () => confirmBlock(user.uid, who, name, { onStart: () => setWorking(true), onDone: () => setWorking(false) }),
-          },
+        : { text: 'Block', style: 'destructive', onPress: () => confirmBlock(user.uid, who, name, setWorking) },
       { text: 'Cancel', style: 'cancel' },
     ]);
 

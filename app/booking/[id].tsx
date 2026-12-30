@@ -2,38 +2,33 @@ import BookingTerms from '@/components/BookingTerms';
 import FormScroll from '@/components/FormScroll';
 import PhotoRow from '@/components/PhotoRow';
 import SafetyMenu from '@/components/SafetyMenu';
-import { BackHeader, Button, CenterMessage, Stars, ui } from '@/components/ui';
+import { Button, CenterMessage, Input, Screen, Stars, ui } from '@/components/ui';
 import { REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/firebase/config';
 import {
-  acceptOffer, Appointment, BookingError, closeBooking, describeSelections, Details, fetchDetails, markInCalendar,
+  acceptOffer, Appointment, closeBooking, describeService, Details, fetchDetails, markInCalendar,
   NO_PRICE, priceText, subscribeToAppointment,
 } from '@/lib/appointments';
-import { currentStatus, needsCancelReason } from '@/lib/booking';
+import { currentStatus, isUpcoming, needsCancelReason, Side } from '@/lib/booking';
 import { statusText } from '@/lib/bookingText';
 import { addAppointmentToCalendar } from '@/lib/calendar';
+import { getThreadId } from '@/lib/chat';
 import { checkWords } from '@/lib/checkWords';
+import { Review, sendReview, subscribeToReview } from '@/lib/reviews';
 import { markNoShow, subscribeToMyNoShow, undoNoShow } from '@/lib/safety';
+import { showError } from '@/lib/showError';
 import { useNow } from '@/lib/useNow';
-import { buildFullName, DELETED_ACCOUNT, getThreadId } from '@/lib/utils';
+import { buildFullName, DELETED_ACCOUNT } from '@/lib/utils';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-const showError = (error: unknown) => {
-  if (error instanceof BookingError) return Alert.alert('That didn’t work', error.message);
-  console.error('Booking error:', error);
-  Alert.alert('That didn’t work', 'Please check your connection and try again.');
-};
+const failed = (error: unknown) => showError('Booking', error);
 
 /** One booking: where it stands, and what you can do about it. Notifications open this. */
 export default function BookingScreen() {
-  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const uid = user?.uid;
@@ -45,11 +40,10 @@ export default function BookingScreen() {
   }, [id, uid]);
 
   return (
-    <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
-      <BackHeader
-        title="Booking"
-        right={appt && uid && appt.otherName !== DELETED_ACCOUNT ? <SafetyMenu who={appt.techId === uid ? appt.clientId : appt.techId} name={appt.otherName} from="booking" refId={appt.id} /> : null}
-      />
+    <Screen
+      title="Booking"
+      right={appt && uid && appt.otherName !== DELETED_ACCOUNT ? <SafetyMenu who={appt.techId === uid ? appt.clientId : appt.techId} name={appt.otherName} from="booking" refId={appt.id} /> : null}
+    >
       {appt === undefined || !uid ? (
         <CenterMessage loading />
       ) : appt === null ? (
@@ -57,18 +51,18 @@ export default function BookingScreen() {
       ) : (
         <BookingDetails appt={appt} as={appt.techId === uid ? 'tech' : 'client'} uid={uid} />
       )}
-    </View>
+    </Screen>
   );
 }
 
-function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; uid: string }) {
+function BookingDetails({ appt, as, uid }: { appt: Appointment; as: Side; uid: string }) {
   const now = useNow();
   const status = currentStatus(appt, now);
   const { title, text, tone } = statusText(appt, as, now);
   const [accepting, setAccepting] = useState(false);
   const [closing, setClosing] = useState(false);
 
-  const upcoming = status === 'confirmed' && appt.dateTime > now;
+  const upcoming = isUpcoming(appt, now);
   const answering = as === 'tech' && status === 'pending';
   const offered = status === 'countered' ? appt.offer : undefined;
 
@@ -77,7 +71,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
     try {
       await acceptOffer(appt);
     } catch (error) {
-      showError(error);
+      failed(error);
     } finally {
       setAccepting(false);
     }
@@ -95,7 +89,7 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
   const gone = appt.otherName === DELETED_ACCOUNT;
 
   return (
-    <FormScroll contentContainerStyle={styles.content}>
+    <FormScroll contentContainerStyle={ui.scrollEnd}>
       <Text style={[ui.subtitle, { color: tone === 'good' ? Polished.colors.success : tone === 'action' ? Polished.colors.primary : Polished.colors.text }]}>
         {title}
       </Text>
@@ -119,16 +113,16 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
         <BookingTerms
           dateTime={appt.dateTime}
           duration={appt.duration}
-          service={[appt.appointmentType, describeSelections(appt)].filter(Boolean).join(' · ')}
+          service={describeService(appt)}
           price={priceText(appt)}
         />
         {appt.note ? <Text style={[ui.body, styles.quote]}>“{appt.note}”</Text> : null}
         {appt.altTimeRequest ? <Text style={[ui.caption, styles.quote]}>Other times that work: {appt.altTimeRequest}</Text> : null}
-        {appt.inspo?.length ? <PhotoRow photos={appt.inspo} /> : null}
+        {appt.inspo?.length ? <PhotoRow photos={appt.inspo} style={{ marginTop: Polished.spacing.md }} /> : null}
       </View>
 
       {status === 'confirmed' && <WhereAndHowToPay appt={appt} as={as} upcoming={upcoming} />}
-      {status === 'confirmed' && !upcoming && as === 'client' && !gone && <Review appt={appt} uid={uid} />}
+      {status === 'confirmed' && !upcoming && as === 'client' && !gone && <YourReview appt={appt} />}
 
       <View style={[styles.gap, { gap: Polished.spacing.md }]}>
         {answering && !closing && (
@@ -163,12 +157,12 @@ function BookingDetails({ appt, as, uid }: { appt: Appointment; as: 'client' | '
 }
 
 /** Marking that the other person never came. Only the admins and whoever marked it can see it. */
-function NoShow({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; uid: string }) {
+function NoShow({ appt, as, uid }: { appt: Appointment; as: Side; uid: string }) {
   const [marked, setMarked] = useState<boolean | null>(null);
   useEffect(() => subscribeToMyNoShow(appt.id, uid, setMarked), [appt.id, uid]);
   if (marked === null) return null;
 
-  const mark = () => markNoShow(appt.id, uid, as === 'tech' ? appt.clientId : appt.techId).catch(showError);
+  const mark = () => markNoShow(appt.id, uid, as === 'tech' ? appt.clientId : appt.techId).catch(failed);
   const confirm = () =>
     Alert.alert(`${appt.otherName} didn’t show up?`, `Only the Polished team sees this, and they’ll be able to see this booking. We don’t tell ${appt.otherName}.`, [
       { text: 'Go back', style: 'cancel' },
@@ -179,11 +173,11 @@ function NoShow({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; u
     <View style={[styles.gap, { alignItems: 'center' }]}>
       {marked && <Text style={[ui.muted, { textAlign: 'center' }]}>You marked {appt.otherName} as a no-show. Only the Polished team sees this.</Text>}
       <TouchableOpacity
-        onPress={marked ? () => { undoNoShow(appt.id, uid).catch(showError); } : confirm}
+        onPress={marked ? () => { undoNoShow(appt.id, uid).catch(failed); } : confirm}
         hitSlop={10}
         style={{ paddingVertical: Polished.spacing.sm }}
       >
-        <Text style={[ui.caption, { color: Polished.colors.primaryDark, fontWeight: '600' }]}>
+        <Text style={[ui.caption, ui.link]}>
           {marked ? 'Undo' : `${appt.otherName} didn’t show up`}
         </Text>
       </TouchableOpacity>
@@ -192,7 +186,7 @@ function NoShow({ appt, as, uid }: { appt: Appointment; as: 'client' | 'tech'; u
 }
 
 /** Confirming a no or a cancellation. Asks why, and requires it within 24 hours of a confirmed booking. */
-function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as: 'client' | 'tech'; label: string; askWhy: boolean; onDone: () => void }) {
+function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as: Side; label: string; askWhy: boolean; onDone: () => void }) {
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const late = appt.status === 'confirmed' && needsCancelReason(appt.dateTime);
@@ -204,7 +198,7 @@ function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as:
       await closeBooking(appt, as, reason);
       onDone();
     } catch (error) {
-      showError(error);
+      failed(error);
       setSaving(false);
     }
   };
@@ -214,10 +208,8 @@ function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as:
       <Text style={ui.label}>{label}?</Text>
       {late && <Text style={[ui.caption, { marginBottom: Polished.spacing.md }]}>It’s less than 24 hours away, so please tell {appt.otherName} why.</Text>}
       {askWhy && (
-        <TextInput
-          style={[ui.input, ui.textArea]}
+        <Input
           placeholder={late ? 'Reason' : 'Reason (optional)'}
-          placeholderTextColor={Polished.colors.textMuted}
           value={reason}
           onChangeText={setReason}
           maxLength={500}
@@ -232,7 +224,7 @@ function CloseForm({ appt, as, label, askWhy, onDone }: { appt: Appointment; as:
   );
 }
 
-function WhereAndHowToPay({ appt, as, upcoming }: { appt: Appointment; as: 'client' | 'tech'; upcoming: boolean }) {
+function WhereAndHowToPay({ appt, as, upcoming }: { appt: Appointment; as: Side; upcoming: boolean }) {
   const { userProfile } = useAuth();
   const [details, setDetails] = useState<Details | null>(null);
   const [failed, setFailed] = useState(false);
@@ -286,37 +278,22 @@ function WhereAndHowToPay({ appt, as, upcoming }: { appt: Appointment; as: 'clie
   );
 }
 
-function Review({ appt, uid }: { appt: Appointment; uid: string }) {
-  const [saved, setSaved] = useState<{ rating: number; comment: string } | null | undefined>(undefined);
+/** Rating the artist afterwards, or the review they already left. */
+function YourReview({ appt }: { appt: Appointment }) {
+  const [saved, setSaved] = useState<Pick<Review, 'rating' | 'comment'> | null | undefined>(undefined);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [sending, setSending] = useState(false);
 
-  useEffect(
-    () =>
-      onSnapshot(
-        doc(db, 'reviews', appt.id),
-        (snap) => setSaved(snap.exists() ? { rating: snap.data().rating, comment: snap.data().comment } : null),
-        (error) => console.error('Review error:', error)
-      ),
-    [appt.id]
-  );
+  useEffect(() => subscribeToReview(appt.id, setSaved), [appt.id]);
 
   const handleSend = async () => {
     if (!checkWords([comment], { isPublic: true })) return;
     setSending(true);
     try {
-      // Using the booking's ID means each booking can only be reviewed once.
-      await setDoc(doc(db, 'reviews', appt.id), {
-        techId: appt.techId,
-        clientId: uid,
-        appointmentId: appt.id,
-        rating,
-        comment: comment.trim(),
-        createdAt: serverTimestamp(),
-      });
+      await sendReview(appt, rating, comment);
     } catch (error) {
-      showError(error);
+      failed(error);
     } finally {
       setSending(false);
     }
@@ -331,10 +308,9 @@ function Review({ appt, uid }: { appt: Appointment; uid: string }) {
         saved.comment ? <Text style={[ui.body, { marginTop: Polished.spacing.sm }]}>{saved.comment}</Text> : null
       ) : (
         <>
-          <TextInput
-            style={[ui.input, ui.textArea, { marginTop: Polished.spacing.lg }]}
+          <Input
+            style={{ marginTop: Polished.spacing.lg }}
             placeholder="Add a comment (optional)"
-            placeholderTextColor={Polished.colors.textMuted}
             value={comment}
             onChangeText={setComment}
             maxLength={1000}
@@ -348,8 +324,6 @@ function Review({ appt, uid }: { appt: Appointment; uid: string }) {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: Polished.spacing.xl },
-  content: { paddingBottom: 48 },
   gap: { marginTop: Polished.spacing.lg },
   highlight: { borderColor: Polished.colors.primary, borderWidth: 1.5 },
   quote: { marginTop: Polished.spacing.md, fontStyle: 'italic' },

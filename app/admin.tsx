@@ -1,13 +1,13 @@
 import FormScroll from '@/components/FormScroll';
-import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
+import PhotoRow from '@/components/PhotoRow';
+import { Button, CenterMessage, ChipGroup, Input, Screen, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { Application, ApplicationStatus, reviewApplication, subscribeToApplications } from '@/lib/applications';
-import { Image } from 'expo-image';
+import { showError } from '@/lib/showError';
+import { formatShortDate, toHandle } from '@/lib/utils';
 import React, { useEffect, useState } from 'react';
-import {
-  Alert, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
+import { Alert, FlatList, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const TABS: { label: string; statuses: ApplicationStatus[]; empty: string }[] = [
@@ -28,7 +28,6 @@ export default function AdminScreen() {
   const { user, isAdmin } = useAuth();
   const [tabIndex, setTabIndex] = useState(0);
   const [loaded, setLoaded] = useState<{ tab: number; items: Application[]; failed?: boolean } | null>(null);
-  const [photo, setPhoto] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -42,17 +41,12 @@ export default function AdminScreen() {
   const current = loaded?.tab === tabIndex ? loaded : null;
 
   return (
-    <View style={[ui.screen, { paddingTop: insets.top + Polished.spacing.lg, paddingHorizontal: Polished.spacing.xl }]}>
-      <BackHeader title="Artist applications" />
+    <Screen title="Artist applications">
       {!isAdmin ? (
         <CenterMessage icon="lock-closed-outline" title="Admins only" />
       ) : (
         <>
-          <View style={ui.chipRow}>
-            {TABS.map((tab, i) => (
-              <Chip key={tab.label} label={tab.label} selected={i === tabIndex} onPress={() => setTabIndex(i)} />
-            ))}
-          </View>
+          <ChipGroup options={[...TABS.keys()]} label={(i) => TABS[i].label} selected={tabIndex} onSelect={setTabIndex} />
           {!current ? (
             <CenterMessage loading />
           ) : current.failed ? (
@@ -65,30 +59,16 @@ export default function AdminScreen() {
               keyExtractor={(a) => a.uid}
               contentContainerStyle={{ paddingBottom: insets.bottom + Polished.spacing.xxl }}
               renderScrollComponent={(props) => <FormScroll {...props} />}
-              renderItem={({ item }) => <ApplicationReview application={item} isMine={item.uid === user?.uid} onOpenPhoto={setPhoto} />}
+              renderItem={({ item }) => <ApplicationReview application={item} isMine={item.uid === user?.uid} />}
             />
           )}
         </>
       )}
-
-      <Modal visible={!!photo} transparent animationType="fade" onRequestClose={() => setPhoto(null)}>
-        <Pressable style={styles.photoBackdrop} onPress={() => setPhoto(null)} accessibilityLabel="Close photo">
-          {photo ? <Image source={{ uri: photo }} style={styles.photoFull} contentFit="contain" /> : null}
-        </Pressable>
-      </Modal>
-    </View>
+    </Screen>
   );
 }
 
-function ApplicationReview({
-  application,
-  isMine,
-  onOpenPhoto,
-}: {
-  application: Application;
-  isMine: boolean;
-  onOpenPhoto: (url: string) => void;
-}) {
+function ApplicationReview({ application, isMine }: { application: Application; isMine: boolean }) {
   const { uid, name, email, bio, photos, instagramHandle, status, declineReason, createdAt } = application;
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
@@ -99,8 +79,7 @@ function ApplicationReview({
     try {
       await reviewApplication(uid, decision); // the card then leaves this list
     } catch (error) {
-      console.error('Review error:', error);
-      Alert.alert('Couldn’t save', 'Please check your connection and try again.');
+      showError('Review', error, 'Couldn’t save');
       setSaving(false);
     }
   };
@@ -112,7 +91,7 @@ function ApplicationReview({
     ]);
 
   const openInstagram = () => {
-    const handle = instagramHandle?.replace(/^@/, '') ?? '';
+    const handle = toHandle(instagramHandle ?? '').slice(1);
     Linking.openURL(`https://www.instagram.com/${encodeURIComponent(handle)}`).catch(() => {});
   };
 
@@ -121,21 +100,15 @@ function ApplicationReview({
       <Text style={ui.subtitle}>{name}</Text>
       <Text style={ui.caption}>
         {email}
-        {createdAt ? ` · ${createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}
+        {createdAt ? ` · ${formatShortDate(createdAt)}` : ''}
       </Text>
       {instagramHandle ? (
         <TouchableOpacity onPress={openInstagram} hitSlop={8} accessibilityRole="link">
-          <Text style={[ui.caption, styles.link]}>{instagramHandle}</Text>
+          <Text style={[ui.caption, ui.link]}>{instagramHandle}</Text>
         </TouchableOpacity>
       ) : null}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
-        {photos.map((url, i) => (
-          <TouchableOpacity key={url} onPress={() => onOpenPhoto(url)} accessibilityLabel={`Open photo ${i + 1}`}>
-            <Image source={{ uri: url }} style={styles.photo} contentFit="cover" />
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <PhotoRow photos={photos} size={120} style={{ paddingVertical: Polished.spacing.sm }} />
       <Text style={ui.body}>{bio}</Text>
       {status === 'declined' && declineReason ? <Text style={ui.muted}>Reason: {declineReason}</Text> : null}
 
@@ -144,15 +117,10 @@ function ApplicationReview({
       ) : declining ? (
         <>
           <Text style={[ui.label, { marginBottom: 0 }]}>What should they fix?</Text>
-          <View style={[ui.chipRow, { marginBottom: 0 }]}>
-            {REASONS.map((r) => (
-              <Chip key={r} label={r} selected={reason === r} onPress={() => setReason(r)} />
-            ))}
-          </View>
-          <TextInput
-            style={[ui.input, { marginBottom: 0 }]}
+          <ChipGroup options={REASONS} selected={reason} onSelect={setReason} style={{ marginBottom: 0 }} />
+          <Input
+            style={{ marginBottom: 0, minHeight: 0 }}
             placeholder="Or write your own. They’ll see this."
-            placeholderTextColor={Polished.colors.textMuted}
             value={reason}
             onChangeText={setReason}
             maxLength={500}
@@ -183,10 +151,5 @@ function ApplicationReview({
 
 const styles = StyleSheet.create({
   card: { gap: Polished.spacing.sm, marginBottom: Polished.spacing.lg },
-  link: { color: Polished.colors.primaryDark, fontWeight: '600' },
-  photos: { gap: Polished.spacing.sm, paddingVertical: Polished.spacing.sm },
-  photo: { width: 120, height: 120, borderRadius: Polished.radius.md, backgroundColor: Polished.colors.borderLight },
   buttons: { flexDirection: 'row', gap: Polished.spacing.md, marginTop: Polished.spacing.sm },
-  photoBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center' },
-  photoFull: { width: '100%', height: '80%' },
 });

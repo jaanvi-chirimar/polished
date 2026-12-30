@@ -32,7 +32,8 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `components/ProfileEditor.tsx` | The Profile tab: view mode, plus edit mode with collapsible sections. |
 | `components/SetupWizard.tsx` | The step-by-step form behind `/setup` (new users) and `/artist-setup` (approved artists). |
 | `components/ApplicationCard.tsx` | Shows where your application stands, on Home and Profile. |
-| `components/ui.tsx` | Shared building blocks: `Button`, `Chip`, `BackHeader`, `CenterMessage`, `Stars`, and common styles (`ui.card`, `ui.input`…). Use these before writing new styles. |
+| `components/ui.tsx` | Shared building blocks: `Screen` (a page with a back arrow and title), `Button`, `Input`, `Chip`, `ChipGroup` (pick one), `CheckRow`, `Toggle`, `CenterMessage`, `Stars`, and common styles (`ui.card`, `ui.label`…). Use these before writing new ones. A change here changes every screen. |
+| `components/home/` | The pieces of Home: the artist's dashboard, the artist cards, and the status cards. |
 | `components/FormScroll.tsx` | The scrolling part of any screen you type in. Keeps the box you're typing in above the keyboard. Use it instead of `ScrollView` on forms. |
 | `components/PhotoEditor.tsx`, `components/PhotoRow.tsx` | Adding and removing photos (portfolio, application, inspo), and showing them with tap for full screen. |
 | `components/SafetyMenu.tsx` | The "•••" on an artist page, chat or booking: report or block. |
@@ -45,10 +46,11 @@ Polished connects Cornell nail techs with students who want their nails done. Cu
 | `lib/safety.ts` | Blocking, reports, no-shows and suspending. |
 | `lib/words.ts`, `lib/checkWords.ts` | The bad-word list, and the alert when something matches. |
 | `lib/applications.ts` | Sending, reading and reviewing artist applications. |
-| `lib/techs.ts` | Loading a tech and reading their prices. |
+| `lib/techs.ts` | Loading artists and reading their prices. |
+| `lib/chat.ts`, `lib/reviews.ts` | Reading and sending messages, and reading, writing and deleting reviews. |
 | `lib/review.ts`, `components/ReviewerSignIn.tsx` | The username and password sign-in for Apple's reviewers. `functions/review.js` is the server half. |
 | `lib/time.ts` | `"HH:MM"` helpers, Ithaca time, start times in a schedule. |
-| `lib/` (other) | `utils` (names, dates, chat thread IDs), `calendar` (Add to calendar), `portfolio` (photo upload), `pages` (opens the web pages in `site/`). |
+| `lib/` (other) | `utils` (names, dates), `showError` (the "That didn't work" alert), `useUserName`, `useBlocks` and `useNow` (values that keep a screen up to date), `calendar` (Add to calendar), `portfolio` (photo upload), `pages` (opens the web pages in `site/`). |
 | `site/` | The public help, terms and privacy pages. Plain HTML, on Firebase Hosting. |
 | `functions/` | Runs on Firebase's servers, not in the app. `messages.js` is what notifications say, `jobs.js` is what happens, `accounts.js` deletes and suspends accounts, `index.js` is when. |
 | `constants/theme.ts` | Colors, spacing, type. Use these instead of hard-coded values. |
@@ -117,13 +119,14 @@ Portfolio photos go in Storage at `portfolios/{uid}/…`. The first photo is the
 - Calendar events aren't updated if a booking is cancelled later.
 - Bookings accepted before `busy` times existed don't block anything.
 - The help, terms and privacy links in the app don't open until `site/` is published.
-- No notifications until there's an Expo project ID in `app.json` and an Apple push key.
+- No notifications until Expo has an Apple push key (`npx eas-cli@latest credentials --platform ios`). The Expo project is already linked in `app.json`.
 
 ---
 
 ## How do I…
 
 - **Add a screen:** create `app/name.tsx` and go to it with `router.push('/name')`.
+- **Load or save data on a screen:** call a function in `lib/`, or add one there. Screens don't talk to Firestore themselves (only sign-in and the profile in `AuthContext` do).
 - **Add an option** (location, tool, payment…): edit `constants/nailTechOptions.ts`.
 - **Add a tech profile field:** add it to `NailTechProfile` (`AuthContext.tsx`) and to `ProfileForm`, `formFromProfile` and `profileFromForm` (`lib/profileForm.ts`). Add an input in `components/profile/`, place it in `SetupWizard.tsx` and `ProfileEditor.tsx`, and show it in `tech/[id].tsx`.
 - **Test with a non-Cornell account:** add the email to `DEMO_EMAILS` in `app/auth.tsx`, and to `allowed()` in both rules files.

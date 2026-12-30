@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './app.mjs';
 
-const { currentStatus, endOf, expiresAt, isBlocking, needsCancelReason, openSlots, overlaps } = await import('../lib/booking.ts');
+const { currentStatus, endOf, expiresAt, isBlocking, isOpen, needsCancelReason, openSlots, overlaps } = await import('../lib/booking.ts');
 const { formatDaysOff, ithacaTime, nextBlock, overlappingDay } = await import('../lib/time.ts');
 
 const NOW = new Date('2027-02-08T15:00:00Z'); // Monday 10 AM in Ithaca
@@ -49,6 +49,18 @@ test('back-to-back is fine, one minute over isn’t', () => {
 test('cancelling needs a reason under 24 hours', () => {
   assert.equal(needsCancelReason(hours(24), NOW), false);
   assert.equal(needsCancelReason(hours(23.99), NOW), true);
+});
+
+test('a booking is open until it’s answered, runs out, ends or starts', () => {
+  const open = (changes) => isOpen(request(changes), NOW);
+  assert.equal(open(), true);
+  assert.equal(open({ createdAt: hours(-48) }), false); // ran out, though the database still says pending
+  assert.equal(open({ status: 'countered', offer: offer() }), true);
+  assert.equal(open({ status: 'countered', offer: offer({ sentAt: hours(-24) }) }), false);
+  assert.equal(open({ status: 'confirmed' }), true);
+  assert.equal(open({ status: 'confirmed', dateTime: NOW }), false);
+  assert.equal(open({ status: 'declined' }), false);
+  assert.equal(open({ status: 'cancelled' }), false);
 });
 
 test('open times leave out bookings, holds and the past', () => {

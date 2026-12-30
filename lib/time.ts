@@ -138,7 +138,7 @@ export function formatTime(hhmm: string): string {
 }
 
 /** Start times every half hour that leave room for a full appointment, e.g. 14:00–16:00 → ["14:00", "14:30"]. */
-export function generateSlots(blocks: TimeBlock[], appointmentMinutes = APPOINTMENT_MINUTES): string[] {
+function generateSlots(blocks: TimeBlock[], appointmentMinutes = APPOINTMENT_MINUTES): string[] {
   // A set, because hours saved before overlaps were refused can repeat a time.
   const slots = new Set<string>();
   for (const block of blocks) {

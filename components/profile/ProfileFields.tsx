@@ -1,10 +1,16 @@
-/** Editable pieces of the profile form, shared by setup.tsx and ProfileEditor.tsx. */
+/** Editable pieces of the profile form, shared by SetupWizard.tsx and ProfileEditor.tsx. */
+import PhotoEditor from '@/components/PhotoEditor';
+import ScheduleEditor from '@/components/profile/ScheduleEditor';
+import { Chip, ChipGroup, FieldError, Input, Toggle, ui } from '@/components/ui';
 import {
+  CUSTOMER_PREFERENCES_OPTIONS,
   DESIGNS_HINT,
   DESIGNS_LABEL,
   LOCATION_OPTIONS,
   NAIL_TECH_DESIGNS,
   NAIL_TECH_TOOLS,
+  PAYMENT_METHOD_OPTIONS,
+  PREFERENCES_HINT,
   PRICING_TIER_KEYS,
   TOOLS_HINT,
   TOOLS_LABEL,
@@ -12,19 +18,14 @@ import {
 import { Polished } from '@/constants/theme';
 import { DURATIONS, formatDuration } from '@/lib/booking';
 import type { FormErrors, ProfileForm, SetField } from '@/lib/profileForm';
-import { toggleInList } from '@/lib/utils';
+import { toggleInList, toHandle } from '@/lib/utils';
 import { useState } from 'react';
-import { StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Chip, ui as fs } from '@/components/ui';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 type FormProps = { form: ProfileForm; set: SetField; errors?: FormErrors };
 
-export function FieldError({ message }: { message?: string }) {
-  return message ? <Text style={fs.errorText}>{message}</Text> : null;
-}
-
-/** A row of tappable chips; tap to select or unselect. */
-export function ChipSelect({
+/** Chips to pick any number from. */
+function ChipSelect({
   options,
   selected,
   onChange,
@@ -34,7 +35,7 @@ export function ChipSelect({
   onChange: (next: string[]) => void;
 }) {
   return (
-    <View style={fs.chipRow}>
+    <View style={ui.chipRow}>
       {options.map((option) => (
         <Chip key={option} label={option} selected={selected.includes(option)} onPress={() => onChange(toggleInList(selected, option))} />
       ))}
@@ -45,30 +46,26 @@ export function ChipSelect({
 export function NameFields({ form, set, errors = {} }: FormProps) {
   return (
     <>
-      <TextInput
-        style={[fs.input, errors.firstName && fs.inputError]}
+      <Input
+        error={!!errors.firstName}
         placeholder="First Name *"
         value={form.firstName}
         onChangeText={(v) => set('firstName', v)}
         autoCapitalize="words"
       />
       <FieldError message={errors.firstName} />
-      <TextInput
-        style={[fs.input, errors.lastName && fs.inputError]}
+      <Input
+        error={!!errors.lastName}
         placeholder="Last Name *"
         value={form.lastName}
         onChangeText={(v) => set('lastName', v)}
         autoCapitalize="words"
       />
       <FieldError message={errors.lastName} />
-      <TextInput
-        style={fs.input}
+      <Input
         placeholder="Instagram (optional, e.g. @yourhandle)"
         value={form.instagramHandle}
-        onChangeText={(text) => {
-          const handle = text.replace(/^@+/, '');
-          set('instagramHandle', handle ? `@${handle}` : '');
-        }}
+        onChangeText={(text) => set('instagramHandle', toHandle(text))}
         autoCapitalize="none"
         autoCorrect={false}
       />
@@ -85,7 +82,7 @@ export function LocationPicker({ form, set, errors = {} }: FormProps) {
 
   return (
     <>
-      <View style={fs.chipRow}>
+      <View style={ui.chipRow}>
         {LOCATION_OPTIONS.map((loc) => (
           <Chip
             key={loc}
@@ -99,8 +96,7 @@ export function LocationPicker({ form, set, errors = {} }: FormProps) {
         ))}
       </View>
       {otherOpen && (
-        <TextInput
-          style={fs.input}
+        <Input
           placeholder="Enter your location"
           value={value}
           onChangeText={(v) => set('location', v)}
@@ -113,25 +109,55 @@ export function LocationPicker({ form, set, errors = {} }: FormProps) {
   );
 }
 
+/** What a customer likes. */
+export function PreferencesPicker({ form, set }: FormProps) {
+  return (
+    <>
+      <Text style={ui.hint}>{PREFERENCES_HINT}</Text>
+      <ChipSelect options={CUSTOMER_PREFERENCES_OPTIONS} selected={form.preferences} onChange={(v) => set('preferences', v)} />
+    </>
+  );
+}
+
 /** Bio, tools and designs. */
 export function ServicesFields({ form, set, errors = {} }: FormProps) {
   return (
     <>
-      <TextInput
-        style={[fs.input, fs.textArea]}
+      <Input
         placeholder="Bio (optional)"
         value={form.bio}
         onChangeText={(v) => set('bio', v)}
         multiline
         numberOfLines={3}
       />
-      <Text style={fs.label}>{TOOLS_LABEL} *</Text>
-      <Text style={fs.hint}>{TOOLS_HINT}</Text>
+      <Text style={ui.label}>{TOOLS_LABEL} *</Text>
+      <Text style={ui.hint}>{TOOLS_HINT}</Text>
       <ChipSelect options={NAIL_TECH_TOOLS} selected={form.tools} onChange={(v) => set('tools', v)} />
       <FieldError message={errors.services} />
-      <Text style={[fs.label, fs.spaced]}>{DESIGNS_LABEL}</Text>
-      <Text style={fs.hint}>{DESIGNS_HINT}</Text>
+      <Text style={[ui.label, ui.spaced]}>{DESIGNS_LABEL}</Text>
+      <Text style={ui.hint}>{DESIGNS_HINT}</Text>
       <ChipSelect options={NAIL_TECH_DESIGNS} selected={form.designs} onChange={(v) => set('designs', v)} />
+    </>
+  );
+}
+
+/** Portfolio photos. */
+export function PortfolioEditor({ uid, form, set, errors = {} }: FormProps & { uid: string }) {
+  return (
+    <>
+      <PhotoEditor uid={uid} photos={form.portfolio} onChange={(photos) => set('portfolio', photos)} />
+      <FieldError message={errors.portfolio} />
+    </>
+  );
+}
+
+/** The hours they work each week. */
+export function HoursEditor({ form, set, errors = {} }: FormProps) {
+  return (
+    <>
+      <ScheduleEditor schedule={form.schedule} appointmentMinutes={form.appointmentMinutes} onChange={(s) => set('schedule', s)} />
+      <View style={{ height: Polished.spacing.lg }} />
+      <FieldError message={errors.availability} />
     </>
   );
 }
@@ -146,13 +172,13 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
 
   return (
     <>
-      <View style={fs.chipRow}>
+      <View style={ui.chipRow}>
         <Chip label="Price tiers" selected={form.usePricingTiers} onPress={() => set('usePricingTiers', true)} />
         <Chip label="One starting price" selected={!form.usePricingTiers} onPress={() => set('usePricingTiers', false)} />
       </View>
       {form.usePricingTiers ? (
         <>
-          <Text style={fs.hint}>Turn on the ones you want. You can rename them.</Text>
+          <Text style={ui.hint}>Turn on the ones you want. You can rename them.</Text>
           {PRICING_TIER_KEYS.map((key, i) => {
             const tier = form.pricingTiers[key];
             return (
@@ -171,28 +197,22 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
                 </TouchableOpacity>
                 {tier.enabled && (
                   <View style={styles.tierFields}>
-                    <TextInput
-                      style={fs.input}
+                    <Input
                       value={tier.name}
                       onChangeText={(v) => updateTier(key, { name: v })}
                       placeholder="Name"
-                      placeholderTextColor={Polished.colors.textMuted}
                       maxLength={40}
                     />
-                    <TextInput
-                      style={fs.input}
+                    <Input
                       value={tier.price > 0 ? String(tier.price) : ''}
                       onChangeText={(v) => updateTier(key, { price: dollars(v) })}
                       placeholder="Price ($)"
-                      placeholderTextColor={Polished.colors.textMuted}
                       keyboardType="number-pad"
                     />
-                    <TextInput
-                      style={[fs.input, fs.textArea]}
+                    <Input
                       value={tier.description ?? ''}
                       onChangeText={(v) => updateTier(key, { description: v })}
                       placeholder="Description (optional, e.g. Gel polish included)"
-                      placeholderTextColor={Polished.colors.textMuted}
                       multiline
                       numberOfLines={2}
                     />
@@ -204,19 +224,16 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
         </>
       ) : (
         <>
-          <Text style={fs.hint}>Customers see “From ${form.startingPrice || 35}”. You agree on the total with each person.</Text>
-          <TextInput
-            style={[fs.input, errors.pricing && fs.inputError]}
+          <Text style={ui.hint}>Customers see “From ${form.startingPrice || 35}”. You agree on the total with each person.</Text>
+          <Input
+            error={!!errors.pricing}
             value={form.startingPrice > 0 ? String(form.startingPrice) : ''}
             onChangeText={(v) => set('startingPrice', dollars(v))}
             placeholder="Starting price ($)"
-            placeholderTextColor={Polished.colors.textMuted}
             keyboardType="number-pad"
           />
-          <TextInput
-            style={[fs.input, fs.textArea]}
+          <Input
             placeholder="What it covers (optional, e.g. Plain gel. Designs cost more.)"
-            placeholderTextColor={Polished.colors.textMuted}
             value={form.pricingDescription}
             onChangeText={(v) => set('pricingDescription', v)}
             multiline
@@ -233,13 +250,9 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
 export function UsualLengthPicker({ form, set }: FormProps) {
   return (
     <>
-      <Text style={fs.label}>How long do you usually take?</Text>
-      <Text style={fs.hint}>Include setup and cleanup. You can change it for each booking.</Text>
-      <View style={fs.chipRow}>
-        {DURATIONS.map((d) => (
-          <Chip key={d} label={formatDuration(d)} selected={form.appointmentMinutes === d} onPress={() => set('appointmentMinutes', d)} />
-        ))}
-      </View>
+      <Text style={ui.label}>How long do you usually take?</Text>
+      <Text style={ui.hint}>Include setup and cleanup. You can change it for each booking.</Text>
+      <ChipGroup options={DURATIONS} label={formatDuration} selected={form.appointmentMinutes} onSelect={(d) => set('appointmentMinutes', d)} />
     </>
   );
 }
@@ -247,20 +260,15 @@ export function UsualLengthPicker({ form, set }: FormProps) {
 export function RemovalAddOnEditor({ form, set }: FormProps) {
   return (
     <>
-      <View style={fs.switchRow}>
+      <View style={ui.switchRow}>
         <View style={{ flex: 1 }}>
           <Text style={styles.rowTitle}>Gel Removal Add-on</Text>
-          <Text style={fs.hint}>Customers can add it to a booking, or book just a removal.</Text>
+          <Text style={ui.hint}>Customers can add it to a booking, or book just a removal.</Text>
         </View>
-        <Switch
-          value={form.removalAddOnEnabled}
-          onValueChange={(v) => set('removalAddOnEnabled', v)}
-          trackColor={{ false: Polished.colors.border, true: Polished.colors.primary }}
-          thumbColor="#fff"
-        />
+        <Toggle label="Gel removal add-on" value={form.removalAddOnEnabled} onChange={(v) => set('removalAddOnEnabled', v)} />
       </View>
       {form.removalAddOnEnabled && (
-        <View style={fs.switchRow}>
+        <View style={ui.switchRow}>
           <Text style={styles.rowTitle}>Removal price</Text>
           <View style={styles.priceInputWrapper}>
             <Text style={styles.dollarSign}>$</Text>
@@ -279,12 +287,21 @@ export function RemovalAddOnEditor({ form, set }: FormProps) {
   );
 }
 
+export function PaymentMethodsPicker({ form, set, errors = {} }: FormProps) {
+  return (
+    <>
+      <ChipSelect options={PAYMENT_METHOD_OPTIONS} selected={form.paymentMethods} onChange={(v) => set('paymentMethods', v)} />
+      <FieldError message={errors.payment} />
+    </>
+  );
+}
+
 /** − / + stepper for the weekly booking limit. 0 means unlimited. */
 export function BookingLimitStepper({ form, set }: FormProps) {
   const value = form.maxAppointmentsPerWeek;
   return (
     <>
-      <Text style={fs.hint}>Max appointments per week. 0 = unlimited.</Text>
+      <Text style={ui.hint}>Max appointments per week. 0 = unlimited.</Text>
       <View style={styles.stepperRow}>
         <TouchableOpacity
           style={styles.stepperButton}
@@ -309,21 +326,17 @@ export function BookingLimitStepper({ form, set }: FormProps) {
 export function PoliciesEditor({ form, set, errors = {} }: FormProps) {
   return (
     <>
-      <Text style={fs.label}>Reschedule Policy</Text>
-      <TextInput
-        style={[fs.input, fs.textArea]}
+      <Text style={ui.label}>Reschedule Policy</Text>
+      <Input
         placeholder="e.g. Reschedule at least 24 hours in advance"
-        placeholderTextColor={Polished.colors.textMuted}
         value={form.reschedulePolicy}
         onChangeText={(v) => set('reschedulePolicy', v)}
         multiline
         numberOfLines={2}
       />
-      <Text style={fs.label}>Late Policy</Text>
-      <TextInput
-        style={[fs.input, fs.textArea]}
+      <Text style={ui.label}>Late Policy</Text>
+      <Input
         placeholder="e.g. 10+ min late may require rescheduling"
-        placeholderTextColor={Polished.colors.textMuted}
         value={form.latePolicy}
         onChangeText={(v) => set('latePolicy', v)}
         multiline

@@ -1,3 +1,4 @@
+import PickerButton from '@/components/profile/PickerButton';
 import { Polished } from '@/constants/theme';
 import { formatDuration } from '@/lib/booking';
 import { DAYS_OF_WEEK, Schedule, TimeBlock, dateAtTime, formatTime, fromMinutes, hhmmFromDate, nextBlock, overlappingDay, toMinutes } from '@/lib/time';
@@ -79,25 +80,20 @@ export default function ScheduleEditor({
               <View style={{ flex: 1 }}>
                 {!hasBlocks && <Text style={styles.unavailable}>Unavailable</Text>}
                 {blocks.map((block, index) => {
-                  const isOpen = (field: Editing['field']) => open?.index === index && open.field === field;
+                  const timeButton = (field: Editing['field']) => {
+                    const isOpen = open?.index === index && open.field === field;
+                    return (
+                      <PickerButton open={isOpen} onPress={() => setEditing(isOpen ? null : { day, index, field })}>
+                        <Text style={styles.timeText}>{formatTime(block[field])}</Text>
+                      </PickerButton>
+                    );
+                  };
                   return (
                     <View key={index}>
                       <View style={styles.blockRow}>
-                        <TouchableOpacity
-                          style={[styles.timeButton, isOpen('start') && styles.timeButtonOpen]}
-                          onPress={() => setEditing(isOpen('start') ? null : { day, index, field: 'start' })}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.timeText}>{formatTime(block.start)}</Text>
-                        </TouchableOpacity>
+                        {timeButton('start')}
                         <Text style={styles.dash}>–</Text>
-                        <TouchableOpacity
-                          style={[styles.timeButton, isOpen('end') && styles.timeButtonOpen]}
-                          onPress={() => setEditing(isOpen('end') ? null : { day, index, field: 'end' })}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.timeText}>{formatTime(block.end)}</Text>
-                        </TouchableOpacity>
+                        {timeButton('end')}
                         <TouchableOpacity
                           style={styles.iconButton}
                           onPress={() => {
@@ -177,15 +173,6 @@ const styles = StyleSheet.create({
   dayCircleTextActive: { color: '#fff' },
   problem: { ...Polished.typography.caption, color: Polished.colors.error, marginBottom: 4 },
   blockRow: { flexDirection: 'row', alignItems: 'center', gap: Polished.spacing.sm, marginBottom: 4 },
-  timeButton: {
-    paddingHorizontal: Polished.spacing.md,
-    paddingVertical: 6,
-    borderRadius: Polished.radius.md,
-    borderWidth: 1,
-    borderColor: Polished.colors.border,
-    backgroundColor: Polished.colors.background,
-  },
-  timeButtonOpen: { borderColor: Polished.colors.primary },
   timeText: { ...Polished.typography.caption, color: Polished.colors.text, fontWeight: '500' },
   dash: { ...Polished.typography.caption, color: Polished.colors.textMuted },
   unavailable: { ...Polished.typography.caption, color: Polished.colors.textMuted, paddingVertical: 6 },

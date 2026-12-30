@@ -1,30 +1,29 @@
 import DayChips from '@/components/DayChips';
 import FormScroll from '@/components/FormScroll';
-import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
+import { Button, CenterMessage, Chip, ChipGroup, Input, Screen, ui } from '@/components/ui';
 import { APPOINTMENT_TYPES, REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  acceptRequest, Appointment, BookingError, Details, fetchSavedDetails, subscribeToAppointment, subscribeToAppointments,
+  acceptRequest, Appointment, Details, fetchSavedDetails, subscribeToAppointment, subscribeToAppointments,
   subscribeToBusy, suggestChange, totalPrice,
 } from '@/lib/appointments';
 import { Busy, DURATIONS, endOf, formatDuration, isBlocking, overlaps } from '@/lib/booking';
 import { checkWords } from '@/lib/checkWords';
+import { showError } from '@/lib/showError';
 import { enabledTiers } from '@/lib/techs';
 import { APPOINTMENT_MINUTES, formatDay, formatTime, fromMinutes, isOutsideIthacaTime, ithacaDay, ithacaHHMM, ithacaTime, mondayOf } from '@/lib/time';
 import { useNow } from '@/lib/useNow';
 import { formatDateTime } from '@/lib/utils';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 /** Every half hour from 7 AM to 10 PM. Artists can suggest times outside their usual hours. */
 const TIMES = Array.from({ length: 31 }, (_, i) => fromMinutes(7 * 60 + i * 30));
 
 /** Where an artist accepts a request (`mode=accept`) or suggests a change (`mode=suggest`). */
 export default function RespondScreen() {
-  const insets = useSafeAreaInsets();
   const { id, mode } = useLocalSearchParams<{ id: string; mode: 'accept' | 'suggest' }>();
   const { user, userProfile } = useAuth();
   const uid = user?.uid;
@@ -45,8 +44,7 @@ export default function RespondScreen() {
   }, [uid]);
 
   return (
-    <View style={[ui.screen, styles.page, { paddingTop: insets.top + Polished.spacing.lg }]}>
-      <BackHeader title={mode === 'suggest' ? 'Suggest a change' : 'Accept request'} />
+    <Screen title={mode === 'suggest' ? 'Suggest a change' : 'Accept request'}>
       {appt === undefined || !saved ? (
         <CenterMessage loading />
       ) : !appt || appt.techId !== uid || appt.status !== 'pending' ? (
@@ -58,7 +56,7 @@ export default function RespondScreen() {
           start={{ address: saved.address, payment: saved.payment || (userProfile?.nailTechProfile?.paymentMethods ?? []).join(', ') }}
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
@@ -103,8 +101,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
       }
       router.back();
     } catch (error) {
-      if (!(error instanceof BookingError)) console.error('Respond error:', error);
-      Alert.alert('That didn’t work', error instanceof BookingError ? error.message : 'Please check your connection and try again.');
+      showError('Respond', error);
       setSaving(false);
     }
   };
@@ -128,7 +125,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
   const times = TIMES.includes(time) ? TIMES : [...TIMES, time].sort();
 
   return (
-    <FormScroll contentContainerStyle={styles.content}>
+    <FormScroll contentContainerStyle={ui.scrollEnd}>
       <Text style={[ui.body, styles.gap]}>
         {appt.otherName} asked for {formatDateTime(appt.dateTime)}.
         {suggesting ? ' Change what you need. It’s held for them for 24 hours.' : ''}
@@ -158,21 +155,13 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
       )}
 
       <Text style={ui.label}>How long will it take?</Text>
-      <View style={ui.chipRow}>
-        {DURATIONS.map((d) => (
-          <Chip key={d} label={formatDuration(d)} selected={duration === d} onPress={() => setDuration(d)} />
-        ))}
-      </View>
+      <ChipGroup options={DURATIONS} label={formatDuration} selected={duration} onSelect={setDuration} />
       {taken && <Text style={[ui.errorText, { marginTop: 0 }]}>This runs into another booking. Try a shorter length{suggesting ? ' or a different time' : ''}.</Text>}
 
       {suggesting && (
         <>
           <Text style={ui.label}>Service</Text>
-          <View style={ui.chipRow}>
-            {services.map((type) => (
-              <Chip key={type} label={type} selected={service === type} onPress={() => setService(type)} />
-            ))}
-          </View>
+          <ChipGroup options={services} selected={service} onSelect={setService} />
           {tiers.length > 0 && (
             <View style={ui.chipRow}>
               {tiers.map(({ key, tier }) => (
@@ -189,20 +178,16 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
             </View>
           )}
           <Text style={ui.label}>Total price ($)</Text>
-          <TextInput
-            style={ui.input}
+          <Input
             placeholder="55"
-            placeholderTextColor={Polished.colors.textMuted}
             value={price}
             onChangeText={setPrice}
             keyboardType="decimal-pad"
             maxLength={7}
           />
           <Text style={ui.label}>Message (optional)</Text>
-          <TextInput
-            style={[ui.input, ui.textArea]}
+          <Input
             placeholder="I have class until 5. Would 5:30 work?"
-            placeholderTextColor={Polished.colors.textMuted}
             value={message}
             onChangeText={setMessage}
             maxLength={500}
@@ -213,19 +198,15 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
 
       <Text style={ui.label}>Address *</Text>
       <Text style={ui.hint}>{appt.otherName} only sees this once the booking is confirmed.</Text>
-      <TextInput
-        style={ui.input}
+      <Input
         placeholder="Building, room, and how to get in"
-        placeholderTextColor={Polished.colors.textMuted}
         value={address}
         onChangeText={setAddress}
         maxLength={300}
       />
       <Text style={ui.label}>How to pay you</Text>
-      <TextInput
-        style={ui.input}
+      <Input
         placeholder="Venmo @yourname, or cash"
-        placeholderTextColor={Polished.colors.textMuted}
         value={payment}
         onChangeText={setPayment}
         maxLength={300}
@@ -237,7 +218,5 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: Polished.spacing.xl },
-  content: { paddingBottom: 48 },
   gap: { marginBottom: Polished.spacing.xl },
 });

@@ -1,8 +1,8 @@
-import { Button, ui } from '@/components/ui';
+import { Button, Input, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { signInAsReviewer } from '@/lib/review';
 import React, { useState } from 'react';
-import { Alert, Text, TextInput, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 
 /** Username and password for Apple's reviewers. Students use Google. */
 export default function ReviewerSignIn({ onBack }: { onBack: () => void }) {
@@ -25,23 +25,14 @@ export default function ReviewerSignIn({ onBack }: { onBack: () => void }) {
   return (
     <View>
       <Text style={[ui.body, { marginBottom: Polished.spacing.lg }]}>For Apple’s app reviewers. Students, please go back and use Google.</Text>
-      <TextInput
-        style={ui.input}
+      <Input
         placeholder="Username"
-        placeholderTextColor={Polished.colors.textMuted}
         value={username}
         onChangeText={setUsername}
         autoCapitalize="none"
         autoCorrect={false}
       />
-      <TextInput
-        style={ui.input}
-        placeholder="Password"
-        placeholderTextColor={Polished.colors.textMuted}
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
+      <Input placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
       <Button title="Sign in" loading={loading} disabled={!username.trim() || !password.trim()} onPress={signIn} />
       <Button variant="secondary" title="Back" disabled={loading} onPress={onBack} style={{ marginTop: Polished.spacing.sm }} />
     </View>

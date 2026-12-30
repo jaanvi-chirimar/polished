@@ -1,6 +1,7 @@
 /** Nail artist applications: sending one, following its status, and reviewing them as an admin. */
 import { useAuth } from '@/contexts/AuthContext';
 import { auth, db } from '@/firebase/config';
+import { toDate } from '@/lib/utils';
 import {
   collection, deleteField, doc, DocumentData, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
@@ -38,7 +39,7 @@ function toApplication(uid: string, data: DocumentData): Application {
     instagramHandle: data.instagramHandle ?? null,
     status: data.status,
     declineReason: data.declineReason,
-    createdAt: data.createdAt?.toDate?.() ?? null,
+    createdAt: toDate(data.createdAt),
   };
 }
 
