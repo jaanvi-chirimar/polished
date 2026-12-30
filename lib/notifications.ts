@@ -54,7 +54,7 @@ export async function forgetThisPhone(uid: string) {
 /** Only the screens functions/ sends people to. */
 function urlFrom(response: Notifications.NotificationResponse): string | null {
   const url = response.notification.request.content.data?.url;
-  return typeof url === 'string' && /^\/(admin|apply|artist-setup|(booking|inbox\/chat)\/[\w-]+)$/.test(url) ? url : null;
+  return typeof url === 'string' && /^\/(admin|reports|apply|artist-setup|(booking|inbox\/chat)\/[\w-]+)$/.test(url) ? url : null;
 }
 
 /** Keeps this phone signed up for notifications and opens the right screen from a tap. Used once, in app/_layout.tsx. */

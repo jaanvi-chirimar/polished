@@ -1,12 +1,15 @@
 import DayChips from "@/components/DayChips";
+import PhotoEditor from "@/components/PhotoEditor";
 import { BackHeader, Button, Chip, ui } from "@/components/ui";
-import { APPOINTMENT_TYPES } from "@/constants/nailTechOptions";
+import { APPOINTMENT_TYPES, REMOVAL_ONLY } from "@/constants/nailTechOptions";
 import { Polished } from "@/constants/theme";
 import { PricingTierKey, useAuth } from "@/contexts/AuthContext";
 import { BookingError, requestBooking, subscribeToBusy } from "@/lib/appointments";
 import { Busy, openSlots } from "@/lib/booking";
+import { checkWords } from "@/lib/checkWords";
 import { turnOnNotifications } from "@/lib/notifications";
-import { enabledTiers, fetchTech, Tech, usesPricingTiers } from "@/lib/techs";
+import { useUploadCleanup } from "@/lib/portfolio";
+import { enabledTiers, fetchTech, priceFrom, Tech } from "@/lib/techs";
 import { Day, formatTime, isOutsideIthacaTime, ithacaTime } from "@/lib/time";
 import { useNow } from "@/lib/useNow";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,6 +17,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+/** firestore.rules has the same limit. */
+const MAX_INSPO = 5;
 
 /** Picking a service, price and time, and sending the request. Nothing is booked until the artist accepts. */
 export default function BookScreen() {
@@ -32,6 +38,11 @@ export default function BookScreen() {
   const [selectedDate, setSelectedDate] = useState<Day | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
 
+  const [inspo, setInspo] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [noPhotos] = useState<string[]>([]);
+  const keepPhotos = useUploadCleanup(inspo, noPhotos);
+
   const [busy, setBusy] = useState<Busy[]>([]);
   const now = useNow();
 
@@ -47,26 +58,37 @@ export default function BookScreen() {
   useEffect(() => (id ? subscribeToBusy(id, setBusy) : undefined), [id]);
 
   const profile = tech?.profile;
-  const techSchedule = profile?.availabilities?.schedule ?? {};
+  const availability = profile?.availabilities;
   const techTools = profile?.tools ?? [];
   const techDesigns = profile?.designs ?? [];
-  const techUsePricingTiers = usesPricingTiers(profile);
-  const techPricingTiers = enabledTiers(profile);
-  const techPricingDescription = profile?.pricingDescription ?? "";
+  const tiers = enabledTiers(profile);
   const techRemovalAddOn = profile?.removalAddOn?.enabled ? profile.removalAddOn : null;
   const techReschedulePolicy = profile?.policies?.reschedule;
   const techLatePolicy = profile?.policies?.late;
 
-  const slotsFor = (day: Day) => openSlots(day, techSchedule, busy, now);
+  const slotsFor = (day: Day) => openSlots(day, availability, busy, now);
   const availableSlots = selectedDate ? slotsFor(selectedDate) : [];
-  const tier = techUsePricingTiers ? techPricingTiers.find((t) => t.key === selectedTierKey)?.tier : undefined;
-  const removalPrice = addRemoval && techRemovalAddOn ? techRemovalAddOn.price : undefined;
+  const removalOnly = appointmentType === REMOVAL_ONLY;
+  const tier = removalOnly ? undefined : tiers.find((t) => t.key === selectedTierKey)?.tier;
+  const startingPrice = removalOnly || tiers.length > 0 ? null : priceFrom(profile);
+  const removalPrice = techRemovalAddOn && (removalOnly || addRemoval) ? techRemovalAddOn.price : undefined;
+  const services = [...APPOINTMENT_TYPES, ...(techRemovalAddOn ? [REMOVAL_ONLY] : [])];
+
+  const total = removalOnly
+    ? `$${removalPrice}`
+    : tier
+      ? `$${tier.price + (removalPrice ?? 0)}`
+      : tiers.length > 0
+        ? "Pick a price"
+        : startingPrice
+          ? `From $${startingPrice + (removalPrice ?? 0)}`
+          : "Set by the artist";
 
   async function handleSend() {
     if (!tech || !user?.uid) return;
     if (user.uid === tech.id) { Alert.alert("That’s you!", "You can’t book an appointment with yourself."); return; }
-    if (!appointmentType) { Alert.alert("Choose a service", "Please pick a service type."); return; }
-    if (techUsePricingTiers && techPricingTiers.length > 0 && !tier) { Alert.alert("Choose a price", "Please pick a tier."); return; }
+    if (!appointmentType) { Alert.alert("Choose a service", "Please pick what you want done."); return; }
+    if (tiers.length > 0 && !removalOnly && !tier) { Alert.alert("Choose a price", "Please pick one of the prices."); return; }
     if (!selectedDate || !selectedSlot) { Alert.alert("Choose a time", "Please pick a date and time."); return; }
     if (!slotsFor(selectedDate).includes(selectedSlot)) {
       setSelectedSlot(null);
@@ -74,7 +96,10 @@ export default function BookScreen() {
       return;
     }
 
+    if (!checkWords([note, altTimeRequest])) return;
+
     setSubmitting(true);
+    keepPhotos(inspo); // Before sending: this screen closes as soon as it goes through.
     try {
       const bookingId = await requestBooking({
         techId: tech.id,
@@ -84,44 +109,47 @@ export default function BookScreen() {
         note,
         altTimeRequest,
         tier: tier && { key: selectedTierKey, name: tier.name, price: tier.price },
+        startingPrice: startingPrice ?? undefined,
         removalPrice,
+        inspo,
       });
       router.replace({ pathname: "/booking/[id]", params: { id: bookingId } });
       turnOnNotifications(user.uid, { ask: true });
     } catch (error) {
       setSubmitting(false);
+      keepPhotos(noPhotos);
       if (error instanceof BookingError) { Alert.alert("Already sent", error.message); return; }
       console.error("Error requesting a booking:", error);
-      // The rules refuse prices that aren't the artist's current ones, so get those before they try again.
+      // The rules refuse old prices and paused artists, so get the latest before they try again.
       fetchTech(tech.id).then(setTech).catch(() => {});
-      Alert.alert("Couldn’t send your request", "Prices may have changed, or your connection dropped. Check it over and try again.");
+      Alert.alert("Couldn’t send your request", "The artist may have just changed something, or your connection dropped. Check it over and try again.");
     }
   }
 
-  const hasSchedule = Object.keys(techSchedule).length > 0;
+  const hasSchedule = Object.keys(availability?.schedule ?? {}).length > 0;
 
   return (
     <View style={[ui.screen, { paddingTop: insets.top + 24, paddingHorizontal: Polished.spacing.xl }]}>
       <BackHeader title={`Book with ${tech?.name ?? name ?? "Nail Tech"}`} />
       <ScrollView contentContainerStyle={{ paddingBottom: Polished.spacing.xxxl }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
         {(techTools.length > 0 || techDesigns.length > 0) && (
-          <Section label="Services">
+          <Section label="What they do">
             {techTools.length > 0 && <Text style={ui.body}>{techTools.join(" · ")}</Text>}
             {techDesigns.length > 0 && <Text style={[ui.body, { marginTop: Polished.spacing.sm }]}>{techDesigns.join(" · ")}</Text>}
           </Section>
         )}
 
-        <Section label="Service type">
+        <Section label="What do you want done?">
           <View style={ui.chipRow}>
-            {APPOINTMENT_TYPES.map((type) => (
+            {services.map((type) => (
               <Chip key={type} label={type} selected={appointmentType === type} onPress={() => setAppointmentType(type)} />
             ))}
           </View>
         </Section>
 
-        {techUsePricingTiers && techPricingTiers.length > 0 && (
-          <Section label="Select a tier">
-            {techPricingTiers.map(({ key, tier }) => {
+        {tiers.length > 0 && !removalOnly && (
+          <Section label="Pick a price">
+            {tiers.map(({ key, tier }) => {
               const on = selectedTierKey === key;
               return (
                 <TouchableOpacity
@@ -140,13 +168,14 @@ export default function BookScreen() {
             })}
           </Section>
         )}
-        {!techUsePricingTiers && techPricingDescription ? (
-          <Section label="Pricing">
-            <Text style={ui.body}>{techPricingDescription}</Text>
+        {startingPrice ? (
+          <Section label={`Prices start at $${startingPrice}`}>
+            {profile?.pricingDescription ? <Text style={ui.body}>{profile.pricingDescription}</Text> : null}
+            <Text style={ui.muted}>You and the artist agree on the total.</Text>
           </Section>
         ) : null}
 
-        {techRemovalAddOn && (
+        {techRemovalAddOn && !removalOnly && (
           <Section>
             <TouchableOpacity style={ui.row} onPress={() => setAddRemoval(!addRemoval)} activeOpacity={0.8}>
               <Ionicons name={addRemoval ? "checkbox" : "square-outline"} size={22} color={Polished.colors.primary} />
@@ -157,8 +186,10 @@ export default function BookScreen() {
         )}
 
         <Section label="Select a date">
-          {!hasSchedule ? (
-            <Text style={ui.body}>This tech hasn’t set their availability yet.</Text>
+          {availability?.paused ? (
+            <Text style={ui.body}>They aren’t taking bookings right now.</Text>
+          ) : !hasSchedule ? (
+            <Text style={ui.body}>They haven’t set their hours yet.</Text>
           ) : (
             <DayChips
               selected={selectedDate}
@@ -188,13 +219,19 @@ export default function BookScreen() {
           <TextInput
             value={note}
             onChangeText={setNote}
-            placeholder="Design, color, inspo, etc."
+            placeholder="Design, color, length…"
             placeholderTextColor={Polished.colors.textMuted}
             maxLength={1000}
             style={[ui.input, ui.textArea]}
             multiline
           />
         </Section>
+
+        {user && (
+          <Section label="Inspo photos (optional)">
+            <PhotoEditor uid={user.uid} photos={inspo} onChange={setInspo} folder="inspo" max={MAX_INSPO} onUploading={setUploading} />
+          </Section>
+        )}
 
         <Section label="Can’t find the right time?">
           <TextInput
@@ -218,12 +255,10 @@ export default function BookScreen() {
 
         <View style={[ui.row, styles.total]}>
           <Text style={[ui.subtitle, { flex: 1 }]}>Total</Text>
-          <Text style={ui.subtitle}>
-            {tier ? `$${tier.price + (removalPrice ?? 0)}` : techUsePricingTiers ? "Pick a tier" : "Set by the artist"}
-          </Text>
+          <Text style={ui.subtitle}>{total}</Text>
         </View>
         <Text style={ui.hint}>You pay the artist directly. They have 48 hours to answer.</Text>
-        <Button title="Send request" loading={submitting} disabled={!tech} onPress={handleSend} />
+        <Button title="Send request" loading={submitting} disabled={!tech || uploading || availability?.paused} onPress={handleSend} />
       </ScrollView>
     </View>
   );

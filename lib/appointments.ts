@@ -6,6 +6,7 @@
  * - busy/{id}: just the artist and the times, while it's booked or held. Any Cornell user, to show open times.
  * - details/{id}: the address and how to pay. The customer can read it once the booking is confirmed.
  */
+import { REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { db } from '@/firebase/config';
 import {
   TAKEN_REASON,
@@ -34,9 +35,13 @@ export type Appointment = {
   tierPrice?: number;
   addOns?: string[];
   removalPrice?: number;
+  /** The artist's "from" price at the time, if they don't use tiers. */
+  startingPrice?: number;
   /** The agreed total, if it came from a suggested change. Null if the artist didn't give one. */
   price?: number | null;
   note?: string;
+  /** Photos of what the client wants. */
+  inspo?: string[];
   altTimeRequest?: string;
   offer?: Offer;
   closedBy?: 'client' | 'tech';
@@ -56,7 +61,9 @@ export type BookingRequest = {
   note: string;
   altTimeRequest?: string;
   tier?: { key: string; name: string; price: number };
+  startingPrice?: number;
   removalPrice?: number;
+  inspo?: string[];
 };
 
 /** Where to go and how to pay. The artist fills it in, and it's remembered for next time. */
@@ -177,7 +184,7 @@ export async function fetchSavedDetails(uid: string): Promise<Details> {
 
 /** Sends a request and returns its ID. Nothing is blocked until the artist accepts. */
 export async function requestBooking(request: BookingRequest): Promise<string> {
-  const { techId, clientId, dateTime, appointmentType, note, altTimeRequest, tier, removalPrice } = request;
+  const { techId, clientId, dateTime, appointmentType, note, altTimeRequest, tier, startingPrice, removalPrice, inspo } = request;
   const mine = await getDocsFromServer(query(collection(db, 'appointments'), where('clientId', '==', clientId)));
   const already = mine.docs
     .filter((d) => d.data().dateTime?.toDate)
@@ -200,8 +207,10 @@ export async function requestBooking(request: BookingRequest): Promise<string> {
     appointmentType,
     // The name and price are saved too, so later edits to the tier don't change this booking.
     ...(tier ? { pricingTier: tier.key, tierName: tier.name, tierPrice: tier.price } : {}),
+    ...(startingPrice ? { startingPrice } : {}),
     ...(altTimeRequest?.trim() ? { altTimeRequest: altTimeRequest.trim() } : {}),
     ...(removalPrice !== undefined ? { addOns: ['removal'], removalPrice } : {}),
+    ...(inspo?.length ? { inspo } : {}),
     createdAt: serverTimestamp(),
   });
   return ref.id;
@@ -351,6 +360,19 @@ export async function closeBooking(appt: Appointment, by: 'client' | 'tech', rea
   });
 }
 
+/** After a block: ends everything open or coming up between two people. */
+export async function closeOpenBookingsWith(me: string, who: string) {
+  for (const by of ['client', 'tech'] as const) {
+    const [mine, theirs] = by === 'client' ? ['clientId', 'techId'] : ['techId', 'clientId'];
+    const found = await getDocsFromServer(query(collection(db, 'appointments'), where(mine, '==', me), where(theirs, '==', who)));
+    const open = found.docs
+      .map((d) => toAppointment(d.id, d.data()))
+      .filter((a) => ['pending', 'countered'].includes(a.status) || (a.status === 'confirmed' && a.dateTime > new Date()));
+    // Within 24 hours a reason is required, and this one doesn't say they were blocked.
+    for (const appt of open) await closeBooking(appt, by, appt.status === 'confirmed' ? 'No reason given.' : '');
+  }
+}
+
 export async function markInCalendar(id: string, as: 'client' | 'tech') {
   await updateDoc(appointmentRef(id), { [as === 'tech' ? 'techCalendarEventId' : 'clientCalendarEventId']: 'added' });
 }
@@ -366,16 +388,28 @@ export function describeSelections(appt: Appointment): string {
   const tierName = appt.tierName ?? (appt.pricingTier ? `Tier ${appt.pricingTier.slice(-1)}` : '');
   const parts: string[] = [];
   if (tierName) parts.push(withPrice(tierName, agreed ? undefined : appt.tierPrice));
-  if (appt.addOns?.includes('removal')) parts.push(withPrice('Gel removal', agreed ? undefined : appt.removalPrice));
+  if (appt.addOns?.includes('removal') && appt.appointmentType !== REMOVAL_ONLY) parts.push(withPrice('Gel removal', agreed ? undefined : appt.removalPrice));
   return parts.join(' · ');
 }
 
-/** The total, or null if the artist prices it in person. */
+/** The exact total, or null if there isn't one yet. */
 export function totalPrice(appt: Appointment): number | null {
   if (appt.price !== undefined) return appt.price;
+  if (appt.appointmentType === REMOVAL_ONLY && appt.removalPrice) return appt.removalPrice;
   if (!appt.tierPrice) return null;
   return appt.tierPrice + (appt.removalPrice ?? 0);
 }
+
+/** "$55 total", or as close as we can get. */
+export function priceText(appt: Appointment): string {
+  const total = totalPrice(appt);
+  if (total !== null) return `$${total} total`;
+  // An agreed change with no price replaces the starting price too.
+  if (appt.price === undefined && appt.startingPrice) return `From $${appt.startingPrice + (appt.removalPrice ?? 0)}. Agree on the total in Messages.`;
+  return NO_PRICE;
+}
+
+export const NO_PRICE = 'Price not set. Ask in Messages.';
 
 export const byDateAsc = (a: Appointment, b: Appointment) => a.dateTime.getTime() - b.dateTime.getTime();
 export const byDateDesc = (a: Appointment, b: Appointment) => b.dateTime.getTime() - a.dateTime.getTime();

@@ -1,8 +1,10 @@
+import SafetyMenu, { BlockedNote } from "@/components/SafetyMenu";
 import { BackHeader, Button, CenterMessage, Chip, Stars, ui } from "@/components/ui";
 import { Polished } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
-import { enabledTiers, fetchTech, Tech } from "@/lib/techs";
+import { enabledTiers, fetchTech, priceFrom, Tech } from "@/lib/techs";
+import { useBlocks } from "@/lib/useBlocks";
 import { formatSchedule } from "@/lib/time";
 import { getThreadId, getUserName } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,12 +12,12 @@ import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import { Dimensions, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
 
-type Review = { id: string; clientName: string; rating: number; comment: string };
+type Review = { id: string; clientId: string; clientName: string; rating: number; comment: string };
 
 export default function TechProfile() {
   const insets = useSafeAreaInsets();
@@ -61,6 +63,7 @@ export default function TechProfile() {
             const r = d.data();
             return {
               id: d.id,
+              clientId: r.clientId,
               clientName: await getUserName(r.clientId, "Client"),
               rating: r.rating,
               comment: r.comment || "",
@@ -81,6 +84,8 @@ export default function TechProfile() {
   const techName = tech?.name ?? name ?? "Nail Tech";
   const isOwnProfile = user?.uid === id;
   const profile = tech?.profile;
+  const blocked = useBlocks();
+  const isBlocked = !!id && !!blocked?.includes(id);
 
   function handleBookPress() {
     if (!id) return;
@@ -94,13 +99,15 @@ export default function TechProfile() {
 
   const schedule = formatSchedule(profile?.availabilities?.schedule);
   const tiers = enabledTiers(profile);
+  const startingPrice = tiers.length === 0 ? priceFrom(profile) : null;
+  const paused = !!profile?.availabilities?.paused;
   const policies = profile?.policies;
 
   return (
     <View style={[ui.screen, { paddingTop: insets.top + 24, paddingHorizontal: Polished.spacing.xl }]}>
       <BackHeader
         title="Profile"
-        right={isOwnProfile ? <Button small variant="outline" title="Edit" onPress={() => router.push("/(tabs)/profile")} /> : null}
+        right={isOwnProfile ? <Button small variant="outline" title="Edit" onPress={() => router.push("/(tabs)/profile")} /> : tech ? <SafetyMenu who={tech.id} name={tech.name} from="profile" /> : null}
       />
       {loading ? (
         <CenterMessage loading />
@@ -141,18 +148,25 @@ export default function TechProfile() {
 
           {tiers.length > 0 && (
             <View style={[ui.card, styles.section]}>
-              <Text style={ui.label}>Pricing Tiers</Text>
-              {tiers.map(({ key, label, tier }) => (
+              <Text style={ui.label}>Prices</Text>
+              {tiers.map(({ key, tier }) => (
                 <View key={key} style={[ui.row, styles.tierRow]}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[ui.body, { color: Polished.colors.text }]}>{label}</Text>
+                    <Text style={[ui.body, { color: Polished.colors.text }]}>{tier.name}</Text>
                     {tier.description ? <Text style={ui.muted}>{tier.description}</Text> : null}
                   </View>
-                  {tier.price > 0 ? <Text style={styles.price}>${tier.price}</Text> : null}
+                  <Text style={styles.price}>${tier.price}</Text>
                 </View>
               ))}
             </View>
           )}
+          {startingPrice ? (
+            <View style={[ui.card, styles.section]}>
+              <Text style={ui.label}>Prices</Text>
+              <Text style={styles.price}>From ${startingPrice}</Text>
+              {profile?.pricingDescription ? <Text style={ui.body}>{profile.pricingDescription}</Text> : null}
+            </View>
+          ) : null}
 
           {profile?.paymentMethods?.length ? (
             <View style={[ui.card, styles.section]}>
@@ -174,20 +188,33 @@ export default function TechProfile() {
           <View style={[ui.card, styles.section]}>
             <Text style={ui.label}>Reviews</Text>
             {reviews.length === 0 && <Text style={ui.body}>No reviews yet.</Text>}
-            {reviews.map((r) => (
+            {reviews.filter((r) => !blocked?.includes(r.clientId)).map((r) => (
               <View key={r.id} style={styles.review}>
                 <View style={[ui.row, { justifyContent: "space-between" }]}>
                   <Text style={[ui.caption, { fontWeight: "600" }]}>{r.clientName}</Text>
                   <Stars rating={r.rating} size={13} />
                 </View>
                 {r.comment ? <Text style={ui.body}>{r.comment}</Text> : null}
+                {r.clientId !== user?.uid && (
+                  <TouchableOpacity
+                    onPress={() => router.push({ pathname: "/report", params: { about: r.clientId, name: r.clientName, from: "review", refId: r.id } })}
+                    hitSlop={8}
+                    style={{ alignSelf: "flex-start" }}
+                  >
+                    <Text style={ui.muted}>Report</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             ))}
           </View>
 
-          {!isOwnProfile && (
+          {!isOwnProfile && !isBlocked && paused && (
+            <Text style={[ui.body, styles.center, styles.section]}>{techName} isn’t taking bookings right now.</Text>
+          )}
+          {isBlocked && tech && <View style={styles.section}><BlockedNote who={tech.id} name={tech.name} /></View>}
+          {!isOwnProfile && !isBlocked && (
             <View style={styles.buttons}>
-              <Button icon="calendar-outline" title="Book" onPress={handleBookPress} style={{ flex: 1 }} />
+              <Button icon="calendar-outline" title="Book" disabled={paused} onPress={handleBookPress} style={{ flex: 1 }} />
               <Button variant="outline" icon="chatbubble-outline" title="Message" onPress={handleMessagePress} disabled={!user?.uid} style={{ flex: 1 }} />
             </View>
           )}

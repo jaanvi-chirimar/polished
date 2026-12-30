@@ -1,9 +1,10 @@
-import PortfolioEditor from '@/components/profile/PortfolioEditor';
+import PhotoEditor from '@/components/PhotoEditor';
 import { FieldError } from '@/components/profile/ProfileFields';
 import { BackHeader, Button, CenterMessage, ui } from '@/components/ui';
 import { Polished } from '@/constants/theme';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
 import { Application, MAX_BIO, MAX_PHOTOS, MIN_BIO, MIN_PHOTOS, sendApplication, useMyApplication } from '@/lib/applications';
+import { checkWords } from '@/lib/checkWords';
 import { turnOnNotifications } from '@/lib/notifications';
 import { useUploadCleanup } from '@/lib/portfolio';
 import { buildFullName } from '@/lib/utils';
@@ -62,7 +63,7 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
 
   const handleSend = async () => {
     setShowErrors(true);
-    if (photoError || bioError || !user?.email) return;
+    if (photoError || bioError || !user?.email || !checkWords([bio], { isPublic: true })) return;
     setSending(true);
     keepPhotos(photos); // Before sending: the form can close as soon as the application goes through.
     try {
@@ -128,7 +129,7 @@ function ApplicationForm({ profile, previous }: { profile: UserProfile; previous
 
       <Text style={ui.label}>Photos of your work *</Text>
       <Text style={ui.hint}>At least {MIN_PHOTOS}, and only nails you did yourself.</Text>
-      <PortfolioEditor uid={profile.uid} photos={photos} onChange={setPhotos} />
+      <PhotoEditor uid={profile.uid} photos={photos} onChange={setPhotos} />
       <FieldError message={showErrors ? photoError : undefined} />
 
       <Button title="Send application" loading={sending} onPress={handleSend} style={{ marginTop: Polished.spacing.sm }} />

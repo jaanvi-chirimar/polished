@@ -1,16 +1,16 @@
 /** Editable pieces of the profile form, shared by setup.tsx and ProfileEditor.tsx. */
 import {
-  DEFAULT_PRICING_TIERS,
   DESIGNS_HINT,
   DESIGNS_LABEL,
   LOCATION_OPTIONS,
   NAIL_TECH_DESIGNS,
   NAIL_TECH_TOOLS,
+  PRICING_TIER_KEYS,
   TOOLS_HINT,
   TOOLS_LABEL,
 } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
-import { PRICING_TIER_KEYS } from '@/contexts/AuthContext';
+import { DURATIONS, formatDuration } from '@/lib/booking';
 import type { FormErrors, ProfileForm, SetField } from '@/lib/profileForm';
 import { toggleInList } from '@/lib/utils';
 import { useState } from 'react';
@@ -136,25 +136,23 @@ export function ServicesFields({ form, set, errors = {} }: FormProps) {
   );
 }
 
-/** Tiered pricing (up to three tiers) or a free-text description. */
+/** Whole dollars. Anything over 1000 is a typo. */
+const dollars = (text: string) => Math.min(parseInt(text, 10) || 0, 1000);
+
+/** Up to three tiers with their own names, or one "from" price. */
 export function PricingEditor({ form, set, errors = {} }: FormProps) {
   const updateTier = (key: (typeof PRICING_TIER_KEYS)[number], change: Partial<ProfileForm['pricingTiers']['tier1']>) =>
     set('pricingTiers', { ...form.pricingTiers, [key]: { ...form.pricingTiers[key], ...change } });
 
   return (
     <>
-      <View style={fs.switchRow}>
-        <Text style={fs.label}>Use pricing tiers</Text>
-        <Switch
-          value={form.usePricingTiers}
-          onValueChange={(v) => set('usePricingTiers', v)}
-          trackColor={{ false: Polished.colors.border, true: Polished.colors.primary + '80' }}
-          thumbColor={form.usePricingTiers ? Polished.colors.primary : Polished.colors.textMuted}
-        />
+      <View style={fs.chipRow}>
+        <Chip label="Price tiers" selected={form.usePricingTiers} onPress={() => set('usePricingTiers', true)} />
+        <Chip label="One starting price" selected={!form.usePricingTiers} onPress={() => set('usePricingTiers', false)} />
       </View>
       {form.usePricingTiers ? (
         <>
-          <Text style={fs.hint}>Turn on the tiers you offer and give each a price.</Text>
+          <Text style={fs.hint}>Turn on the ones you want. You can rename them.</Text>
           {PRICING_TIER_KEYS.map((key, i) => {
             const tier = form.pricingTiers[key];
             return (
@@ -169,17 +167,25 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
                       {tier.enabled ? 'On' : 'Off'}
                     </Text>
                   </View>
-                  <Text style={styles.tierName}>Tier {i + 1}: {DEFAULT_PRICING_TIERS[key].name}</Text>
+                  <Text style={styles.tierName}>{tier.name.trim() || `Tier ${i + 1}`}</Text>
                 </TouchableOpacity>
                 {tier.enabled && (
                   <View style={styles.tierFields}>
                     <TextInput
                       style={fs.input}
+                      value={tier.name}
+                      onChangeText={(v) => updateTier(key, { name: v })}
+                      placeholder="Name"
+                      placeholderTextColor={Polished.colors.textMuted}
+                      maxLength={40}
+                    />
+                    <TextInput
+                      style={fs.input}
                       value={tier.price > 0 ? String(tier.price) : ''}
-                      onChangeText={(v) => updateTier(key, { price: parseFloat(v) || 0 })}
+                      onChangeText={(v) => updateTier(key, { price: dollars(v) })}
                       placeholder="Price ($)"
                       placeholderTextColor={Polished.colors.textMuted}
-                      keyboardType="decimal-pad"
+                      keyboardType="number-pad"
                     />
                     <TextInput
                       style={[fs.input, fs.textArea]}
@@ -197,17 +203,43 @@ export function PricingEditor({ form, set, errors = {} }: FormProps) {
           })}
         </>
       ) : (
-        <TextInput
-          style={[fs.input, fs.textArea, errors.pricing && fs.inputError]}
-          placeholder="e.g. Starting at $45 for basic gel, $65 for full set"
-          placeholderTextColor={Polished.colors.textMuted}
-          value={form.pricingDescription}
-          onChangeText={(v) => set('pricingDescription', v)}
-          multiline
-          numberOfLines={3}
-        />
+        <>
+          <Text style={fs.hint}>Customers see “From ${form.startingPrice || 35}”. You agree on the total with each person.</Text>
+          <TextInput
+            style={[fs.input, errors.pricing && fs.inputError]}
+            value={form.startingPrice > 0 ? String(form.startingPrice) : ''}
+            onChangeText={(v) => set('startingPrice', dollars(v))}
+            placeholder="Starting price ($)"
+            placeholderTextColor={Polished.colors.textMuted}
+            keyboardType="number-pad"
+          />
+          <TextInput
+            style={[fs.input, fs.textArea]}
+            placeholder="What it covers (optional, e.g. Plain gel. Designs cost more.)"
+            placeholderTextColor={Polished.colors.textMuted}
+            value={form.pricingDescription}
+            onChangeText={(v) => set('pricingDescription', v)}
+            multiline
+            numberOfLines={3}
+          />
+        </>
       )}
       <FieldError message={errors.pricing} />
+    </>
+  );
+}
+
+/** How long they usually take. Decides which start times customers see. */
+export function UsualLengthPicker({ form, set }: FormProps) {
+  return (
+    <>
+      <Text style={fs.label}>How long do you usually take?</Text>
+      <Text style={fs.hint}>Include setup and cleanup. You can change it for each booking.</Text>
+      <View style={fs.chipRow}>
+        {DURATIONS.map((d) => (
+          <Chip key={d} label={formatDuration(d)} selected={form.appointmentMinutes === d} onPress={() => set('appointmentMinutes', d)} />
+        ))}
+      </View>
     </>
   );
 }
@@ -218,7 +250,7 @@ export function RemovalAddOnEditor({ form, set }: FormProps) {
       <View style={fs.switchRow}>
         <View style={{ flex: 1 }}>
           <Text style={styles.rowTitle}>Gel Removal Add-on</Text>
-          <Text style={fs.hint}>Offer gel removal as an extra</Text>
+          <Text style={fs.hint}>Customers can add it to a booking, or book just a removal.</Text>
         </View>
         <Switch
           value={form.removalAddOnEnabled}
@@ -274,7 +306,7 @@ export function BookingLimitStepper({ form, set }: FormProps) {
   );
 }
 
-export function PoliciesEditor({ form, set }: FormProps) {
+export function PoliciesEditor({ form, set, errors = {} }: FormProps) {
   return (
     <>
       <Text style={fs.label}>Reschedule Policy</Text>
@@ -297,6 +329,7 @@ export function PoliciesEditor({ form, set }: FormProps) {
         multiline
         numberOfLines={2}
       />
+      <FieldError message={errors.policies} />
     </>
   );
 }

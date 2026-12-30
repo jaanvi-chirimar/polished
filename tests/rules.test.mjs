@@ -5,6 +5,7 @@ import {
   serverTimestamp, setDoc, setLogLevel, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 
@@ -87,7 +88,7 @@ after(() => env?.cleanup());
 test('outsiders are blocked everywhere', async () => {
   for (const [name, ctx] of Object.entries(outsiders)) {
     const db = ctx.firestore();
-    for (const path of ['users/tech', 'appointments/pending', 'threads/client_tech', 'applications/client', 'reviews/done', 'admins/client', 'busy/confirmed', 'details/confirmed', 'settings/client']) {
+    for (const path of ['users/tech', 'appointments/pending', 'threads/client_tech', 'applications/client', 'reviews/done', 'admins/client', 'busy/confirmed', 'details/confirmed', 'settings/client', 'noShows/done_client', 'reports/r', 'suspended/client']) {
       await no(getDoc(doc(db, path)), `${name} read ${path}`);
     }
     await no(setDoc(doc(db, 'users/client'), { roles: ['user'] }));
@@ -159,6 +160,33 @@ test('bookings: requesting', async () => {
   await no(request({ tierPrice: 1 }));
   await no(request({ pricingTier: 'tier2', tierName: 'Art', tierPrice: 60 })); // turned off
   await no(request({ addOns: ['removal'], removalPrice: 0 }));
+  await no(request({ startingPrice: 35 })); // they use tiers
+  await ok(request({ appointmentType: 'Removal', addOns: ['removal'], removalPrice: 10 }));
+  await ok(request({ inspo: ['a', 'b', 'c', 'd', 'e'] }));
+  await no(request({ inspo: ['a', 'b', 'c', 'd', 'e', 'f'] }));
+  await no(request({ inspo: ['x'.repeat(6000)] }));
+  await no(request({ inspo: 'a' }));
+});
+
+test('bookings: requesting from an artist with a starting price', async () => {
+  const request = (changes) =>
+    addDoc(collection(client.firestore(), 'appointments'), booking({ createdAt: serverTimestamp(), ...changes }));
+  await seed('users/tech', { roles: ['nailTech'], nailTechProfile: { ...PROFILE, usePricingTiers: false, startingPrice: 35 } });
+  await ok(request({ startingPrice: 35, addOns: ['removal'], removalPrice: 10 }));
+  await no(request({ startingPrice: 5 }));
+  await no(request({ pricingTier: 'tier1', tierName: 'Minimal', tierPrice: 40 })); // they switched away from tiers
+});
+
+test('bookings: a paused artist can’t be asked, but can still answer', async () => {
+  const request = () => addDoc(collection(client.firestore(), 'appointments'), booking({ createdAt: serverTimestamp() }));
+  const pause = (paused) =>
+    seed('users/tech', { roles: ['nailTech'], nailTechProfile: { ...PROFILE, availabilities: { schedule: {}, paused } } });
+  await pause(true);
+  await no(request());
+  const { dateTime } = await read('appointments/pending');
+  await ok(step(tech, 'pending', { status: 'confirmed', duration: 90 }, { block: busy(dateTime), details: DETAILS }));
+  await pause(false);
+  await ok(request());
 });
 
 /** Writes a booking step the way lib/appointments.ts does: the booking, its busy time and details together. */
@@ -472,4 +500,19 @@ test('photos: images only, in your own folder', async () => {
   await no(uploadBytes(photo(tech, 'elsewhere/a.jpg'), bytes, image));
   await no(deleteObject(photo(client, 'portfolios/tech/a.jpg')));
   await ok(deleteObject(photo(tech, 'portfolios/tech/a.jpg')));
+});
+
+test('inspo photos: only yours, but the link you send works for the artist', async () => {
+  const photo = (ctx, path) => ref(ctx.storage(), path);
+  const bytes = new Uint8Array([1, 2, 3]);
+  const image = { contentType: 'image/jpeg' };
+  await ok(uploadBytes(photo(client, 'inspo/client/a.jpg'), bytes, image));
+  await no(uploadBytes(photo(tech, 'inspo/client/b.jpg'), bytes, image));
+  await no(uploadBytes(photo(client, 'inspo/client/c.pdf'), bytes, { contentType: 'application/pdf' }));
+  await no(getDownloadURL(photo(tech, 'inspo/client/a.jpg')));
+  await no(deleteObject(photo(tech, 'inspo/client/a.jpg')));
+  const link = await ok(getDownloadURL(photo(client, 'inspo/client/a.jpg')));
+  assert.equal((await fetch(link)).status, 200);
+  assert.notEqual((await fetch(link.replace(/token=[^&]+/, 'token=guess'))).status, 200);
+  await ok(deleteObject(photo(client, 'inspo/client/a.jpg')));
 });

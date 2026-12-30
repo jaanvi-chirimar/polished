@@ -1,5 +1,5 @@
 import ApplicationCard from '@/components/ApplicationCard';
-import PortfolioEditor from '@/components/profile/PortfolioEditor';
+import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
   ChipSelect,
@@ -10,7 +10,9 @@ import {
   PricingEditor,
   RemovalAddOnEditor,
   ServicesFields,
+  UsualLengthPicker,
 } from '@/components/profile/ProfileFields';
+import DaysOffEditor from '@/components/profile/DaysOffEditor';
 import ScheduleEditor from '@/components/profile/ScheduleEditor';
 import { Button, ui as fs } from '@/components/ui';
 import {
@@ -18,29 +20,30 @@ import {
   DESIGNS_LABEL,
   PAYMENT_METHOD_OPTIONS,
   PREFERENCES_HINT,
+  PRICING_TIER_KEYS,
   TOOLS_LABEL,
 } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
-import { PRICING_TIER_KEYS, useAuth, UserType } from '@/contexts/AuthContext';
+import { useAuth, UserType } from '@/contexts/AuthContext';
 import { auth } from '@/firebase/config';
+import { formatDuration } from '@/lib/booking';
 import { forgetThisPhone } from '@/lib/notifications';
 import { deleteRemovedPhotos } from '@/lib/portfolio';
 import {
-  ERROR_LABELS,
   ErrorKey,
   formFromProfile,
   profileFromForm,
   useProfileForm,
   validateProfile,
 } from '@/lib/profileForm';
-import { formatSchedule } from '@/lib/time';
+import { formatDaysOff, formatSchedule } from '@/lib/time';
 import { buildFullName, toggleInList } from '@/lib/utils';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SectionId =
@@ -58,6 +61,7 @@ const ERROR_SECTIONS: Record<ErrorKey, SectionId> = {
   availability: 'hours',
   pricing: 'pricing',
   payment: 'payment',
+  policies: 'policies',
 };
 
 const ROLE_CHIPS: { role: UserType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -115,7 +119,7 @@ export default function ProfileEditor() {
     if (missing.length > 0) {
       setErrors(errs);
       setExpanded(ERROR_SECTIONS[missing[0]]);
-      setNotice({ type: 'error', text: `Please fill in: ${missing.map((k) => ERROR_LABELS[k]).join(', ')}` });
+      setNotice(null);
       return;
     }
     setSaving(true);
@@ -128,6 +132,23 @@ export default function ProfileEditor() {
     } catch (error) {
       console.error('Profile update error:', error);
       setNotice({ type: 'error', text: 'Something went wrong. Please check your connection and try again.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Saves right away, without going through Edit. */
+  const setPaused = async (paused: boolean) => {
+    const tech = userProfile.nailTechProfile;
+    setSaving(true);
+    try {
+      await saveProfile({
+        ...userProfile,
+        nailTechProfile: { ...tech, availabilities: { schedule: {}, ...tech?.availabilities, paused } },
+      });
+    } catch (error) {
+      console.error('Pause error:', error);
+      Alert.alert('That didn’t work', 'Please check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -178,12 +199,31 @@ export default function ProfileEditor() {
 
   const fullName = buildFullName(form.firstName, form.lastName, '');
   const schedule = formatSchedule(form.schedule);
+  const startingPrice = form.startingPrice ? `From $${form.startingPrice}` : 'Not set';
   const tierSummary = PRICING_TIER_KEYS.filter((k) => form.pricingTiers[k].enabled);
+
+  // In Edit, what still needs fixing shows right above Save, and clears as they fix it.
+  const problems = Object.values(errors).filter(Boolean).join('. ');
+  const message = notice ?? (editing && problems ? { type: 'error' as const, text: `${problems}.` } : null);
+  const noticeBox = message && (
+    <View style={[styles.notice, message.type === 'success' ? styles.noticeSuccess : styles.noticeError]}>
+      <Ionicons
+        name={message.type === 'success' ? 'checkmark-circle' : 'alert-circle'}
+        size={16}
+        color={message.type === 'success' ? Polished.colors.success : Polished.colors.error}
+      />
+      <Text style={[styles.noticeText, { color: message.type === 'success' ? Polished.colors.success : Polished.colors.error }]}>
+        {message.text}
+      </Text>
+    </View>
+  );
 
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + Polished.spacing.lg }]}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
@@ -198,18 +238,7 @@ export default function ProfileEditor() {
         </View>
       </View>
 
-      {notice && (
-        <View style={[styles.notice, notice.type === 'success' ? styles.noticeSuccess : styles.noticeError]}>
-          <Ionicons
-            name={notice.type === 'success' ? 'checkmark-circle' : 'alert-circle'}
-            size={16}
-            color={notice.type === 'success' ? Polished.colors.success : Polished.colors.error}
-          />
-          <Text style={[styles.noticeText, { color: notice.type === 'success' ? Polished.colors.success : Polished.colors.error }]}>
-            {notice.text}
-          </Text>
-        </View>
-      )}
+      {!editing && noticeBox}
 
       {!editing && (
         <View style={styles.hero}>
@@ -232,6 +261,25 @@ export default function ProfileEditor() {
               </View>
             )}
           </View>
+        </View>
+      )}
+
+      {!editing && isSavedTech && (
+        <View style={[fs.card, fs.row, styles.section]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[fs.label, { marginBottom: 2 }]}>Taking bookings</Text>
+            <Text style={fs.caption}>
+              {form.paused ? 'Paused. People can see you but not book.' : 'Turn this off to take a break.'}
+            </Text>
+          </View>
+          <Switch
+            value={!form.paused}
+            onValueChange={(on) => setPaused(!on)}
+            disabled={saving}
+            trackColor={{ false: Polished.colors.border, true: Polished.colors.primary }}
+            thumbColor="#fff"
+            accessibilityLabel="Taking bookings"
+          />
         </View>
       )}
 
@@ -302,17 +350,31 @@ export default function ProfileEditor() {
           {section('hours', 'Available Hours', schedule || 'Not set', editing ? (
             <>
               <Text style={fs.hint}>Tap + to add hours for a day. Tap a time to change it.</Text>
-              <ScheduleEditor schedule={form.schedule} onChange={(s) => set('schedule', s)} />
+              <ScheduleEditor schedule={form.schedule} appointmentMinutes={form.appointmentMinutes} onChange={(s) => set('schedule', s)} />
               <View style={{ height: Polished.spacing.lg }} />
               <FieldError message={errors.availability} />
+              <UsualLengthPicker form={form} set={set} />
+              <Text style={fs.label}>Days off</Text>
+              <Text style={fs.hint}>Nobody can ask for these days. Bookings you already accepted stay.</Text>
+              <DaysOffEditor daysOff={form.daysOff} onChange={(d) => set('daysOff', d)} />
             </>
           ) : (
-            <Text style={schedule ? styles.readOnlyText : styles.readOnlyTextMuted}>{schedule || 'Not set'}</Text>
+            <>
+              <Text style={schedule ? styles.readOnlyText : styles.readOnlyTextMuted}>{schedule || 'Not set'}</Text>
+              <Text style={styles.viewLabel}>Usual length</Text>
+              <Text style={styles.readOnlyText}>{formatDuration(form.appointmentMinutes)}</Text>
+              {form.daysOff.length > 0 && (
+                <>
+                  <Text style={styles.viewLabel}>Days off</Text>
+                  <Text style={styles.readOnlyText}>{form.daysOff.map(formatDaysOff).join(', ')}</Text>
+                </>
+              )}
+            </>
           ))}
 
           {section('portfolio', 'Portfolio', form.portfolio.length ? `${form.portfolio.length} photo${form.portfolio.length !== 1 ? 's' : ''}` : 'No photos yet', editing ? (
             <>
-              <PortfolioEditor uid={user.uid} photos={form.portfolio} onChange={(p) => set('portfolio', p)} />
+              <PhotoEditor uid={user.uid} photos={form.portfolio} onChange={(p) => set('portfolio', p)} />
               <FieldError message={errors.portfolio} />
             </>
           ) : form.portfolio.length > 0 ? (
@@ -325,7 +387,7 @@ export default function ProfileEditor() {
             <Text style={styles.readOnlyTextMuted}>No photos yet. Tap Edit to add your work.</Text>
           ))}
 
-          {section('pricing', 'Pricing', form.usePricingTiers ? 'Tiered pricing' : form.pricingDescription || 'Not set', editing ? (
+          {section('pricing', 'Pricing', form.usePricingTiers ? tierSummary.map((k) => `${form.pricingTiers[k].name} $${form.pricingTiers[k].price}`).join(', ') || 'Not set' : startingPrice, editing ? (
             <PricingEditor form={form} set={set} errors={errors} />
           ) : form.usePricingTiers ? (
             tierSummary.length ? (
@@ -342,9 +404,10 @@ export default function ProfileEditor() {
               <Text style={styles.readOnlyTextMuted}>No tiers turned on</Text>
             )
           ) : (
-            <Text style={form.pricingDescription ? styles.readOnlyText : styles.readOnlyTextMuted}>
-              {form.pricingDescription || 'Not set'}
-            </Text>
+            <>
+              <Text style={form.startingPrice ? styles.readOnlyText : styles.readOnlyTextMuted}>{startingPrice}</Text>
+              {form.pricingDescription ? <Text style={fs.caption}>{form.pricingDescription}</Text> : null}
+            </>
           ))}
 
           {section('addons', 'Add-ons', form.removalAddOnEnabled ? `Gel removal $${form.removalAddOnPrice}` : 'None', editing ? (
@@ -356,7 +419,7 @@ export default function ProfileEditor() {
           ))}
 
           {section('policies', 'Policies', form.reschedulePolicy || form.latePolicy ? 'Set' : 'Not set', editing ? (
-            <PoliciesEditor form={form} set={set} />
+            <PoliciesEditor form={form} set={set} errors={errors} />
           ) : (
             <>
               <Text style={styles.viewLabel}>Reschedule</Text>
@@ -387,6 +450,7 @@ export default function ProfileEditor() {
         </>
       )}
 
+      {editing && noticeBox}
       {editing && (
         <View style={styles.buttonRow}>
           <Button title="Save" loading={saving} onPress={handleSave} style={{ flex: 1 }} />
@@ -398,6 +462,12 @@ export default function ProfileEditor() {
 
       {!editing && isAdmin && (
         <Button variant="outline" title="Review artist applications" onPress={() => router.push('/admin')} style={{ marginBottom: Polished.spacing.lg }} />
+      )}
+      {!editing && isAdmin && (
+        <Button variant="outline" title="Reports and no-shows" onPress={() => router.push('/reports')} style={{ marginBottom: Polished.spacing.lg }} />
+      )}
+      {!editing && (
+        <Button variant="secondary" title="Account" onPress={() => router.push('/account')} style={{ marginBottom: Polished.spacing.lg }} />
       )}
 
       <Button variant="danger" title="Log Out" onPress={handleLogout} />

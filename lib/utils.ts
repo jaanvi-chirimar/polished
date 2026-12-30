@@ -8,20 +8,24 @@ export function buildFullName(firstName?: string, lastName?: string, fallback = 
 }
 
 // Names rarely change, so each user's name is fetched once per app session.
-const nameCache = new Map<string, Promise<{ firstName?: string; lastName?: string } | null>>();
+const nameCache = new Map<string, Promise<{ firstName?: string; lastName?: string } | null | undefined>>();
 
-/** Fetch a user's display name from Firestore by uid */
+/** What everyone else sees in place of the name. */
+export const DELETED_ACCOUNT = 'Deleted account';
+
+/** Someone's name. The fallback is for a bad connection, or a profile without a name. */
 export async function getUserName(uid: string, fallback = 'Unknown'): Promise<string> {
   if (!nameCache.has(uid)) {
     const request = getDoc(doc(db, 'users', uid))
       .then((snap) => (snap.exists() ? (snap.data() as { firstName?: string; lastName?: string }) : null))
       .catch(() => {
         nameCache.delete(uid); // let a later call retry
-        return null;
+        return undefined;
       });
     nameCache.set(uid, request);
   }
   const data = await nameCache.get(uid);
+  if (data === null) return DELETED_ACCOUNT;
   return buildFullName(data?.firstName, data?.lastName, fallback);
 }
 

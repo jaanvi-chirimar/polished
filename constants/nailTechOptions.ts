@@ -50,13 +50,18 @@ export const CUSTOMER_PREFERENCES_OPTIONS = [
 export const PREFERENCES_LABEL = 'Preferences';
 export const PREFERENCES_HINT = 'Select what you\'re interested in (optional).';
 
-/** Appointment service types */
-export const APPOINTMENT_TYPES = ['Full Set', 'Full Set + Removal', 'Removal'] as const;
+/** What a customer can book. */
+export const APPOINTMENT_TYPES = ['Manicure', 'Full Set', 'Fill'] as const;
+
+/** Booking a removal and nothing else. Only offered by artists with the removal add-on, at that price. */
+export const REMOVAL_ONLY = 'Removal';
 
 /** Accepted payment methods */
 export const PAYMENT_METHOD_OPTIONS = ['Cash', 'Venmo', 'Zelle', 'CashApp', 'Card'] as const;
 
-/** Default pricing tier configs (tech can override name/description/price) */
+export const PRICING_TIER_KEYS = ['tier1', 'tier2', 'tier3'] as const;
+
+/** Default pricing tier configs (artists can rename them and set the price) */
 export const DEFAULT_PRICING_TIERS = {
   tier1: { name: 'Solid Color', description: 'Single color, no design', price: 0, enabled: false },
   tier2: { name: 'Minimal', description: 'Simple design or accent nail', price: 0, enabled: false },

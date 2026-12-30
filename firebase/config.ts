@@ -3,6 +3,7 @@ import { initializeApp } from "firebase/app";
 // @ts-ignore — getReactNativePersistence exists in the RN bundle; TS types use the web bundle
 import { getAuth, getReactNativePersistence, initializeAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 import { Platform } from "react-native";
 
@@ -29,4 +30,5 @@ export const auth =
       });
 export const db = getFirestore(app);
 export const storage = getStorage(app);
+export const functions = getFunctions(app);
 

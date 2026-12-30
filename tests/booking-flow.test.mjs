@@ -10,7 +10,7 @@ const { signInAs } = await import('./firebase.mjs');
 const { lineUp } = await import('./firestore.mjs');
 const {
   acceptOffer, acceptRequest, BookingError, closeBooking, fetchDetails, fetchSavedDetails, requestBooking,
-  subscribeToAppointment, suggestChange, totalPrice,
+  describeSelections, priceText, subscribeToAppointment, suggestChange, totalPrice,
 } = await import('../lib/appointments.ts');
 const { TAKEN_REASON } = await import('../lib/booking.ts');
 
@@ -82,6 +82,33 @@ test('ask, accept: the time is blocked and only then can the customer see the ad
   assert.equal(booked.duration, 120);
   assert.equal((await fetchDetails(id)).address, '1 Main St');
   assert.equal((await raw(`busy/${id}`)).end.toMillis(), inHours(52).getTime());
+});
+
+test('starting price: shown as “from” until they agree on a total', async () => {
+  await admin((db) => setDoc(doc(db, 'users/tia'), {
+    nailTechProfile: { usePricingTiers: false, startingPrice: 35 },
+  }, { merge: true }));
+  const id = await ask('cleo', inHours(50), { startingPrice: 35, removalPrice: 15, inspo: ['https://x/1.jpg'] });
+  const asked = await see('tia', 'tia', id);
+  assert.equal(totalPrice(asked), null);
+  assert.match(priceText(asked), /^From \$50/);
+  assert.deepEqual(asked.inspo, ['https://x/1.jpg']);
+
+  await suggestChange(asked, change(inHours(50), { price: 65 }), DETAILS);
+  await acceptOffer(await see('cleo', 'cleo', id));
+  assert.equal(priceText(await see('cleo', 'cleo', id)), '$65 total');
+
+  // If the artist leaves the price out, "from $50" no longer counts either.
+  const other = await ask('cleo', inHours(60), { startingPrice: 35 });
+  await suggestChange(await see('tia', 'tia', other), change(inHours(60), { price: null }), DETAILS);
+  await acceptOffer(await see('cleo', 'cleo', other));
+  assert.match(priceText(await see('cleo', 'cleo', other)), /not set/);
+});
+
+test('just a removal: costs the removal price and isn’t listed twice', async () => {
+  const booked = await see('cleo', 'cleo', await ask('cleo', inHours(50), { appointmentType: 'Removal', removalPrice: 15 }));
+  assert.equal(priceText(booked), '$15 total');
+  assert.equal(describeSelections(booked), '');
 });
 
 test('several ask for one time: accepting one tells the others', async () => {

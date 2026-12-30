@@ -1,20 +1,22 @@
 import { Polished } from '@/constants/theme';
-import { APPOINTMENT_MINUTES, DAYS_OF_WEEK, Schedule, TimeBlock, dateAtTime, formatTime, fromMinutes, hhmmFromDate, toMinutes } from '@/lib/time';
+import { formatDuration } from '@/lib/booking';
+import { DAYS_OF_WEEK, Schedule, TimeBlock, dateAtTime, formatTime, fromMinutes, hhmmFromDate, nextBlock, overlappingDay, toMinutes } from '@/lib/time';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-
-const DEFAULT_BLOCK: TimeBlock = { start: '10:00', end: '18:00' };
 
 type Editing = { day: string; index: number; field: 'start' | 'end' };
 
 /** Weekly hours editor: each day can have several time blocks. */
 export default function ScheduleEditor({
   schedule,
+  appointmentMinutes,
   onChange,
 }: {
   schedule: Schedule;
+  /** Their usual length, to warn about hours too short to book. */
+  appointmentMinutes: number;
   onChange: (schedule: Schedule) => void;
 }) {
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -35,9 +37,17 @@ export default function ScheduleEditor({
     // Moving the start past the end pushes the end to one appointment later.
     const updated =
       field === 'start' && toMinutes(time) >= toMinutes(block.end)
-        ? { start: time, end: fromMinutes(Math.min(toMinutes(time) + APPOINTMENT_MINUTES, 23 * 60 + 59)) }
+        ? { start: time, end: fromMinutes(Math.min(toMinutes(time) + appointmentMinutes, 23 * 60 + 59)) }
         : { ...block, [field]: time };
     setDay(day, schedule[day].map((b, i) => (i === index ? updated : b)));
+  };
+
+  const addBlock = (day: string) => {
+    const blocks = schedule[day] ?? [];
+    const block = nextBlock(blocks, appointmentMinutes);
+    if (!block) return Alert.alert('No room left', `Your ${day} hours already go late. Shorten them to add more.`);
+    setDay(day, [...blocks, block]);
+    setEditing(null);
   };
 
   const copyToAllDays = (day: string) => {
@@ -97,8 +107,8 @@ export default function ScheduleEditor({
                         <Ionicons name="close" size={16} color={Polished.colors.textMuted} />
                       </TouchableOpacity>
                     </View>
-                    {toMinutes(block.end) - toMinutes(block.start) < APPOINTMENT_MINUTES && (
-                      <Text style={styles.tooShort}>Too short to book. Appointments need {APPOINTMENT_MINUTES} minutes.</Text>
+                    {toMinutes(block.end) - toMinutes(block.start) < appointmentMinutes && (
+                      <Text style={styles.problem}>Too short to book. You usually take {formatDuration(appointmentMinutes)}.</Text>
                     )}
                     {isEditing && Platform.OS !== 'web' && (
                       <DateTimePicker
@@ -116,16 +126,15 @@ export default function ScheduleEditor({
                   </View>
                 );
               })}
+              {overlappingDay({ [day]: blocks }) && <Text style={styles.problem}>These hours overlap.</Text>}
             </View>
 
             <View style={styles.dayActions}>
               <TouchableOpacity
                 style={styles.iconButton}
-                onPress={() => {
-                  setDay(day, [...blocks, { ...DEFAULT_BLOCK }]);
-                  setEditing(null);
-                }}
+                onPress={() => addBlock(day)}
                 activeOpacity={0.8}
+                accessibilityLabel={`Add ${day} hours`}
               >
                 <Ionicons name="add" size={20} color={Polished.colors.primary} />
               </TouchableOpacity>
@@ -164,7 +173,7 @@ const styles = StyleSheet.create({
   dayCircleActive: { backgroundColor: Polished.colors.primary, borderColor: Polished.colors.primary },
   dayCircleText: { ...Polished.typography.caption, fontWeight: '700', color: Polished.colors.textMuted },
   dayCircleTextActive: { color: '#fff' },
-  tooShort: { ...Polished.typography.caption, color: Polished.colors.error, marginBottom: 4 },
+  problem: { ...Polished.typography.caption, color: Polished.colors.error, marginBottom: 4 },
   blockRow: { flexDirection: 'row', alignItems: 'center', gap: Polished.spacing.sm, marginBottom: 4 },
   timeButton: {
     paddingHorizontal: Polished.spacing.md,

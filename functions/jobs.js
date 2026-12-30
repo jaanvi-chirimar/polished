@@ -65,12 +65,15 @@ async function declineOthers(db, id, booking) {
   );
 }
 
-/** Updates a booking only if it still matches, in case someone just answered it. True if it did. */
-function changeIf(db, ref, matches, change, free) {
+/**
+ * Updates a booking only if it still matches, in case someone just answered it. True if it did.
+ * `change` can be a function of the booking.
+ */
+export function changeIf(db, ref, matches, change, free) {
   return db.runTransaction(async (tx) => {
     const booking = (await tx.get(ref)).data();
     if (!booking || !matches(booking)) return false;
-    tx.update(ref, change);
+    tx.update(ref, typeof change === 'function' ? change(booking) : change);
     if (free) tx.delete(free);
     return true;
   });

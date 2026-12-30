@@ -1,12 +1,11 @@
 import { auth, db } from '@/firebase/config';
-import type { Schedule } from '@/lib/time';
+import type { Availability } from '@/lib/time';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { deleteField, doc, DocumentData, getDoc, getDocFromServer, setDoc, updateDoc } from 'firebase/firestore';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 export type UserType = 'user' | 'nailTech';
 export type PricingTierKey = 'tier1' | 'tier2' | 'tier3';
-export const PRICING_TIER_KEYS: PricingTierKey[] = ['tier1', 'tier2', 'tier3'];
 
 export interface PricingTier {
   name: string;
@@ -17,13 +16,16 @@ export interface PricingTier {
 
 export interface NailTechProfile {
   portfolio?: string[]; // Storage URLs; [0] is the cover photo
-  availabilities?: { schedule: Schedule };
+  availabilities?: Availability;
   tools?: string[];
   designs?: string[];
   bio?: string;
   location?: string;
   pricingTiers?: Partial<Record<PricingTierKey, PricingTier>>;
   usePricingTiers?: boolean;
+  /** Dollars, shown as "From $35". Used when usePricingTiers is off. */
+  startingPrice?: number;
+  /** What the starting price covers. */
   pricingDescription?: string;
   removalAddOn?: { enabled: boolean; price: number };
   paymentMethods?: string[];

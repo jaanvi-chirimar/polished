@@ -1,23 +1,31 @@
 import { Polished } from '@/constants/theme';
-import { deleteRemovedPhotos, pickAndUploadPhotos } from '@/lib/portfolio';
+import { deleteRemovedPhotos, PhotoFolder, pickAndUploadPhotos } from '@/lib/portfolio';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 /**
- * Portfolio photo grid: tap a photo to make it the cover, long-press to remove, + to upload.
+ * Photo grid: + to upload, × to remove. In a portfolio, tapping a photo makes it the cover.
  * Only changes the list; the screen decides when removed photos are deleted from Storage.
  */
-export default function PortfolioEditor({
+export default function PhotoEditor({
   uid,
   photos,
   onChange,
+  folder = 'portfolios',
+  max,
+  onUploading,
 }: {
   uid: string;
   photos: string[];
   onChange: (photos: string[]) => void;
+  folder?: PhotoFolder;
+  max?: number;
+  /** Called when an upload starts and ends, so the screen can wait for it. */
+  onUploading?: (uploading: boolean) => void;
 }) {
+  const hasCover = folder === 'portfolios';
   const [uploading, setUploading] = useState(false);
   /** The photos as they are now, or null once the screen has closed. Uploads can finish after either changes. */
   const latest = useRef<string[] | null>(photos);
@@ -35,45 +43,56 @@ export default function PortfolioEditor({
 
   const addPhotos = async () => {
     setUploading(true);
-    const urls = await pickAndUploadPhotos(uid);
+    onUploading?.(true);
+    const urls = await pickAndUploadPhotos(uid, folder, max && max - photos.length);
     if (!latest.current) {
       deleteRemovedPhotos(urls, []);
       return;
     }
     setUploading(false);
+    onUploading?.(false);
     if (urls.length) onChange([...latest.current, ...urls]);
   };
 
   return (
     <>
-      <Text style={styles.hint}>Tap to set cover · Long press to remove</Text>
+      {hasCover && photos.length > 1 && <Text style={styles.hint}>Tap a photo to make it your cover.</Text>}
       <View style={styles.grid}>
         {photos.map((url, idx) => (
-          <TouchableOpacity
-            key={url}
-            onPress={() => onChange([url, ...photos.filter((u) => u !== url)])}
-            onLongPress={() => onChange(photos.filter((u) => u !== url))}
-            activeOpacity={0.85}
-          >
-            <Image source={{ uri: url }} style={styles.thumb} contentFit="cover" />
-            {idx === 0 && (
-              <View style={styles.coverBadge}>
-                <Ionicons name="star" size={10} color="#fff" />
-                <Text style={styles.coverBadgeText}>Cover</Text>
-              </View>
-            )}
-            <View style={styles.removeIcon}>
+          <View key={url}>
+            <TouchableOpacity
+              onPress={() => onChange([url, ...photos.filter((u) => u !== url)])}
+              disabled={!hasCover || idx === 0}
+              activeOpacity={0.85}
+              accessibilityLabel={hasCover ? (idx === 0 ? 'Cover photo' : 'Make this the cover') : `Photo ${idx + 1}`}
+            >
+              <Image source={{ uri: url }} style={styles.thumb} contentFit="cover" />
+              {hasCover && idx === 0 && (
+                <View style={styles.coverBadge}>
+                  <Ionicons name="star" size={10} color="#fff" />
+                  <Text style={styles.coverBadgeText}>Cover</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.removeIcon}
+              onPress={() => onChange(photos.filter((u) => u !== url))}
+              hitSlop={8}
+              accessibilityLabel="Remove photo"
+            >
               <Ionicons name="close-circle" size={22} color="#fff" />
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </View>
         ))}
-        <TouchableOpacity style={styles.addButton} onPress={addPhotos} disabled={uploading} activeOpacity={0.8}>
-          {uploading ? (
-            <ActivityIndicator color={Polished.colors.primary} />
-          ) : (
-            <Ionicons name="add" size={28} color={Polished.colors.primary} />
-          )}
-        </TouchableOpacity>
+        {(!max || photos.length < max) && (
+          <TouchableOpacity style={styles.addButton} onPress={addPhotos} disabled={uploading} activeOpacity={0.8} accessibilityLabel="Add photos">
+            {uploading ? (
+              <ActivityIndicator color={Polished.colors.primary} />
+            ) : (
+              <Ionicons name="add" size={28} color={Polished.colors.primary} />
+            )}
+          </TouchableOpacity>
+        )}
       </View>
     </>
   );

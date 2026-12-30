@@ -16,8 +16,11 @@ function readBlob(uri: string): Promise<Blob> {
   });
 }
 
+/** Storage folders, each with its own rule in storage.rules. Inspo photos are only for that booking's artist. */
+export type PhotoFolder = 'portfolios' | 'inspo';
+
 /** Lets the user pick photos and uploads them. Returns the new download URLs ([] if cancelled or failed). */
-export async function pickAndUploadPhotos(uid: string): Promise<string[]> {
+export async function pickAndUploadPhotos(uid: string, folder: PhotoFolder, limit = 0): Promise<string[]> {
   const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (status !== 'granted') {
     Alert.alert('Permission needed', 'Please allow access to your photo library.');
@@ -27,6 +30,7 @@ export async function pickAndUploadPhotos(uid: string): Promise<string[]> {
     mediaTypes: ['images'],
     quality: 0.7,
     allowsMultipleSelection: true,
+    selectionLimit: limit, // 0 = no limit
   });
   if (result.canceled || !result.assets.length) return [];
 
@@ -34,14 +38,14 @@ export async function pickAndUploadPhotos(uid: string): Promise<string[]> {
   try {
     // One at a time: on iPhone, several at once sometimes never finish.
     for (const asset of result.assets) {
-      const photoRef = ref(storage, `portfolios/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
+      const photoRef = ref(storage, `${folder}/${uid}/${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
       await uploadBytes(photoRef, await readBlob(asset.uri), { contentType: asset.mimeType ?? 'image/jpeg' });
       urls.push(await getDownloadURL(photoRef));
     }
     return urls;
   } catch (e) {
     deleteRemovedPhotos(urls, []);
-    console.error('Portfolio upload error:', e);
+    console.error('Photo upload error:', e);
     Alert.alert('Upload failed', 'Could not upload photo. Please try again.');
     return [];
   }

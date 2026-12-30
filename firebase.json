@@ -3,6 +3,7 @@
   "storage": { "rules": "storage.rules" },
   "functions": { "source": "functions", "ignore": ["node_modules", "*.test.js"] },
   "emulators": {
+    "auth": { "port": 9299 },
     "firestore": { "port": 8085 },
     "storage": { "port": 9195 },
     "ui": { "enabled": false }

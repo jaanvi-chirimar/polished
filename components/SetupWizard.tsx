@@ -1,4 +1,4 @@
-import PortfolioEditor from '@/components/profile/PortfolioEditor';
+import PhotoEditor from '@/components/PhotoEditor';
 import {
   BookingLimitStepper,
   ChipSelect,
@@ -9,6 +9,7 @@ import {
   PricingEditor,
   RemovalAddOnEditor,
   ServicesFields,
+  UsualLengthPicker,
 } from '@/components/profile/ProfileFields';
 import ScheduleEditor from '@/components/profile/ScheduleEditor';
 import { Button, ui as fs } from '@/components/ui';
@@ -37,7 +38,7 @@ const STEP_FIELDS: Record<Step, ErrorKey[]> = {
   prefs: [],
   services: ['location', 'services'],
   schedule: ['portfolio', 'availability'],
-  pricing: ['pricing', 'payment'],
+  pricing: ['pricing', 'payment', 'policies'],
 };
 
 const ROLE_CARDS = [
@@ -193,16 +194,19 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
         {step === 'schedule' && user && (
           <>
             <Text style={fs.label}>Portfolio Photos *</Text>
-            <PortfolioEditor
+            <PhotoEditor
               uid={user.uid}
               photos={form.portfolio}
               onChange={(photos) => set('portfolio', photos)}
             />
             <FieldError message={errors.portfolio} />
 
+            <View style={fs.spaced} />
+            <UsualLengthPicker form={form} set={set} />
+
             <Text style={[fs.label, fs.spaced]}>Available Hours *</Text>
             <Text style={fs.hint}>Tap + to add hours for a day. You can add several blocks per day.</Text>
-            <ScheduleEditor schedule={form.schedule} onChange={(s) => set('schedule', s)} />
+            <ScheduleEditor schedule={form.schedule} appointmentMinutes={form.appointmentMinutes} onChange={(s) => set('schedule', s)} />
             <View style={styles.gap} />
             <FieldError message={errors.availability} />
           </>
@@ -227,7 +231,7 @@ export default function SetupWizard({ mode, start }: { mode: 'new' | 'artist'; s
             <BookingLimitStepper form={form} set={set} />
 
             <Text style={[fs.label, fs.spaced]}>Policies (optional)</Text>
-            <PoliciesEditor form={form} set={set} />
+            <PoliciesEditor form={form} set={set} errors={errors} />
           </>
         )}
       </ScrollView>

@@ -16,6 +16,14 @@ service cloud.firestore {
     function isAdmin() { return allowed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
+    // Neither person blocked the other, and you aren't suspended.
+    function canReach(uid) {
+      return !exists(/databases/$(database)/documents/blocks/$(request.auth.uid + '_' + uid))
+        && !exists(/databases/$(database)/documents/blocks/$(uid + '_' + request.auth.uid))
+        && notSuspended();
+    }
+    function notSuspended() { return !exists(/databases/$(database)/documents/suspended/$(request.auth.uid)); }
+
     // Profiles: any Cornell user can read them. Only you can edit yours.
     match /users/{uid} {
       function profileFields() {
@@ -36,9 +44,10 @@ service cloud.firestore {
       allow create: if isMe(uid)
         && request.resource.data.keys().hasOnly(profileFields())
         && validRoles()
-        && mayBeArtist();
+        && mayBeArtist()
+        && notSuspended();
       // Older profiles stored an email and calendar tokens. Those can only be removed.
-      allow update: if isMe(uid)
+      allow update: if isMe(uid) && notSuspended()
         && changed().hasOnly(profileFields().concat(['email', 'googleCalendar']))
         && !request.resource.data.keys().hasAny(['email', 'googleCalendar'])
         && (!changed().hasAny(['roles'])
@@ -77,15 +86,19 @@ service cloud.firestore {
       function frees() { return !existsAfter(/databases/$(database)/documents/busy/$(id)); }
       function hasDetails() { return existsAfter(/databases/$(database)/documents/details/$(id)); }
 
-      // The saved name and prices have to be the artist's real ones.
-      function realPrices() {
+      // They have to be an artist who isn't paused, and the saved name and prices have to be their real ones.
+      function canBeBooked() {
         let tech = get(/databases/$(database)/documents/users/$(next().techId)).data;
         return 'nailTech' in tech.roles
+          && tech.get('nailTechProfile', {}).get('availabilities', {}).get('paused', false) == false
           && (next().keys().hasAll(['pricingTier', 'tierName', 'tierPrice'])
-            ? (tech.nailTechProfile.pricingTiers[next().pricingTier].enabled == true
+            ? (tech.nailTechProfile.get('usePricingTiers', true) == true
+              && tech.nailTechProfile.pricingTiers[next().pricingTier].enabled == true
               && tech.nailTechProfile.pricingTiers[next().pricingTier].name == next().tierName
               && tech.nailTechProfile.pricingTiers[next().pricingTier].price == next().tierPrice)
             : !next().keys().hasAny(['pricingTier', 'tierName', 'tierPrice']))
+          && (!('startingPrice' in next())
+            || (tech.nailTechProfile.usePricingTiers == false && tech.nailTechProfile.startingPrice == next().startingPrice))
           && (next().keys().hasAny(['addOns', 'removalPrice'])
             ? (next().addOns == ['removal']
               && tech.nailTechProfile.removalAddOn.enabled == true
@@ -169,7 +182,7 @@ service cloud.firestore {
       allow create: if isMe(next().clientId)
         && next().keys().hasOnly(['techId', 'clientId', 'dateTime', 'note', 'status',
              'appointmentType', 'pricingTier', 'tierName', 'tierPrice', 'altTimeRequest', 'addOns',
-             'removalPrice', 'createdAt'])
+             'removalPrice', 'startingPrice', 'inspo', 'createdAt'])
         && next().techId != request.auth.uid
         && next().status == 'pending'
         && next().dateTime > request.time
@@ -177,7 +190,11 @@ service cloud.firestore {
         && text(next().note, 1000)
         && text(next().get('altTimeRequest', ''), 500)
         && text(next().appointmentType, 50)
-        && realPrices();
+        && next().get('inspo', []) is list
+        && next().get('inspo', []).size() <= 5
+        && next().get('inspo', []).join('').size() <= 5000
+        && canReach(next().techId)
+        && canBeBooked();
 
       // Only checks the step being taken. Firebase refuses a save that needs more than 1,000 checks.
       function validStep(from, to) {
@@ -252,7 +269,9 @@ service cloud.firestore {
         && appointment().clientId == request.auth.uid
         && appointment().techId == request.resource.data.techId
         && appointment().status == 'confirmed'
-        && appointment().dateTime < request.time;
+        && appointment().dateTime < request.time
+        && notSuspended();
+      allow delete: if isAdmin();
     }
 
     // Applications: private to you and the admins. You send one, and an admin approves or declines it.
@@ -294,6 +313,7 @@ service cloud.firestore {
     // Chats: the ID is the two people's user IDs joined with "_", so it says who is allowed in.
     match /threads/{threadId} {
       function inThread() { return allowed() && request.auth.uid in threadId.split('_'); }
+      function otherPerson() { return threadId.split('_')[threadId.split('_')[0] == request.auth.uid ? 1 : 0]; }
       function validPreview() {
         return request.resource.data.lastSenderId == request.auth.uid
           && request.resource.data.lastMessageAt == request.time
@@ -307,21 +327,99 @@ service cloud.firestore {
         && request.resource.data.participantIds == threadId.split('_')
         && request.resource.data.participantIds.toSet().size() == 2
         && request.resource.data.participantIds.size() == 2
-        && validPreview();
+        && validPreview()
+        && canReach(otherPerson());
       allow update: if inThread()
         && changed().hasOnly(['lastMessage', 'lastMessageAt', 'lastSenderId'])
-        && validPreview();
+        && validPreview()
+        && canReach(otherPerson());
 
       match /messages/{messageId} {
-        allow read: if inThread();
+        // Admins can only read a chat that someone in it reported.
+        allow read: if inThread()
+          || (isAdmin() && exists(/databases/$(database)/documents/reportedChats/$(threadId)));
         allow create: if inThread()
           && request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.createdAt == request.time
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 2000;
+          && request.resource.data.text.size() <= 2000
+          && canReach(otherPerson());
       }
+    }
+
+    // Blocking: blocks/{you_them}. Only you can see it, so they can't tell.
+    match /blocks/{id} {
+      allow read, delete: if isMe(resource.data.by);
+      allow create, update: if isMe(request.resource.data.by)
+        && request.resource.data.keys().hasOnly(['by', 'who', 'createdAt'])
+        && request.resource.data.who is string
+        && request.resource.data.who != request.auth.uid
+        && id == request.auth.uid + '_' + request.resource.data.who
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // Reports: anyone can send one about someone else. Only admins can read them.
+    match /reports/{id} {
+      function valid() {
+        let r = request.resource.data;
+        return r.keys().hasOnly(['by', 'about', 'from', 'refId', 'reason', 'details', 'status', 'createdAt'])
+          && r.about is string && r.about.size() > 0 && r.about.size() <= 128 && r.about != request.auth.uid
+          && r.from in ['profile', 'chat', 'booking', 'review']
+          && r.refId is string && r.refId.size() <= 300
+          && (r.from != 'chat' || r.refId.split('_').toSet() == [r.about, request.auth.uid].toSet())
+          && r.reason is string && r.reason.size() > 0 && r.reason.size() <= 100
+          && r.details is string && r.details.size() <= 1000
+          && r.status == 'open'
+          && r.createdAt == request.time;
+      }
+      allow read: if isAdmin();
+      allow create: if isMe(request.resource.data.by) && valid();
+      // Someone else has to review a report about an admin.
+      allow update: if isAdmin()
+        && resource.data.about != request.auth.uid
+        && changed().hasOnly(['status', 'reviewedBy', 'reviewedAt'])
+        && request.resource.data.status == 'done'
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time;
+    }
+
+    // Reporting a chat lets the admins read that chat, and stops it from being deleted with an account.
+    match /reportedChats/{threadId} {
+      allow create, update: if allowed()
+        && request.auth.uid in threadId.split('_')
+        && request.resource.data.keys().hasOnly(['by', 'createdAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // No-shows: noShows/{booking_you}, after a booking starts. The other person can't see it. Admins can.
+    match /noShows/{id} {
+      function valid() {
+        let n = request.resource.data;
+        let booking = get(/databases/$(database)/documents/appointments/$(n.appointmentId)).data;
+        return n.keys().hasOnly(['appointmentId', 'by', 'who', 'createdAt'])
+          && id == n.appointmentId + '_' + request.auth.uid
+          && n.createdAt == request.time
+          && n.who != request.auth.uid
+          && [booking.clientId, booking.techId].toSet() == [request.auth.uid, n.who].toSet()
+          && booking.status == 'confirmed'
+          && booking.dateTime < request.time;
+      }
+      allow read: if (allowed() && id.split('_')[1] == request.auth.uid) || isAdmin();
+      allow create: if isMe(request.resource.data.by) && valid();
+      allow delete: if isMe(resource.data.by);
+    }
+
+    // An admin removed this person. functions/ then signs them out, hides them and cancels their bookings.
+    match /suspended/{uid} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin()
+        && !exists(/databases/$(database)/documents/admins/$(uid))
+        && request.resource.data.keys().hasOnly(['by', 'createdAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.createdAt == request.time;
     }
   }
 }

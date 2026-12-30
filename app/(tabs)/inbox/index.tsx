@@ -2,6 +2,7 @@ import { CenterMessage, ui } from "@/components/ui";
 import { Polished } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
+import { useBlocks } from "@/lib/useBlocks";
 import { getUserName, otherParticipant } from "@/lib/utils";
 import { router } from "expo-router";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
@@ -12,7 +13,9 @@ type Thread = { id: string; otherName: string; lastMessage: string; lastMessageA
 
 export default function InboxListScreen() {
   const { user } = useAuth();
-  const [threads, setThreads] = useState<Thread[] | null>(null);
+  const [allThreads, setThreads] = useState<Thread[] | null>(null);
+  const blocked = useBlocks();
+  const threads = user && blocked && allThreads ? allThreads.filter((t) => !blocked.includes(otherParticipant(t.id, user.uid))) : null;
 
   useEffect(() => {
     if (!user?.uid) return;

@@ -2,7 +2,7 @@
  * The rules of a booking: what state it's in, when it runs out, and which times are open.
  * No Firebase in here, so it's easy to test. firestore.rules enforces the same limits.
  */
-import { APPOINTMENT_MINUTES, ithacaTime, slotsOn, type Day, type Schedule } from '@/lib/time';
+import { APPOINTMENT_MINUTES, ithacaTime, slotsOn, type Availability, type Day } from '@/lib/time';
 
 const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -16,7 +16,7 @@ export const LATE_CANCEL_HOURS = 24;
 /** Why everyone else's request closes when the artist picks one. functions/jobs.js has its own copy. */
 export const TAKEN_REASON = 'Someone else got this time.';
 
-/** How long an artist can say it takes. The rules allow 15–480 minutes. */
+/** How long an artist can say it takes, for one booking or as their usual length. The rules allow 15–480 minutes. */
 export const DURATIONS = [30, 45, 60, 75, 90, 120, 150, 180, 240];
 
 export type BookingStatus = 'pending' | 'countered' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
@@ -73,12 +73,13 @@ export function overlaps(a: { start: Date; end: Date }, b: { start: Date; end: D
   return a.start < b.end && b.start < a.end;
 }
 
-/** Start times on `day` that fit the artist's hours and don't run into anything already booked. */
-export function openSlots(day: Day, schedule: Schedule | undefined, busy: Busy[], now = new Date()): string[] {
+/** Start times on `day` when the artist is working and their usual length doesn't run into anything already booked. */
+export function openSlots(day: Day, availability: Availability | undefined, busy: Busy[], now = new Date()): string[] {
+  const minutes = availability?.appointmentMinutes ?? APPOINTMENT_MINUTES;
   const blocking = busy.filter((b) => isBlocking(b, now));
-  return slotsOn(day, schedule, now).filter((slot) => {
+  return slotsOn(day, availability, now).filter((slot) => {
     const start = ithacaTime(day, slot);
-    return !blocking.some((b) => overlaps(b, { start, end: endOf(start, APPOINTMENT_MINUTES) }));
+    return !blocking.some((b) => overlaps(b, { start, end: endOf(start, minutes) }));
   });
 }
 

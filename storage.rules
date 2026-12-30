@@ -12,14 +12,23 @@ service firebase.storage {
             || request.auth.token.email == 'polish.app12@gmail.com');
     }
 
-    // Portfolio photos: any Cornell user can view them. Only the owner can add or delete, images up to 20 MB.
+    function isMe(uid) { return allowed() && request.auth.uid == uid; }
+    // Images up to 20 MB.
+    function validPhoto() {
+      return request.resource.contentType.matches('image/.*') && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // Portfolio photos: any Cornell user can view them. Only the owner can add or delete.
     match /portfolios/{uid}/{allPaths=**} {
       allow read: if allowed();
-      allow create, update: if allowed()
-        && request.auth.uid == uid
-        && request.resource.contentType.matches('image/.*')
-        && request.resource.size < 20 * 1024 * 1024;
-      allow delete: if allowed() && request.auth.uid == uid;
+      allow create, update: if isMe(uid) && validPhoto();
+      allow delete: if isMe(uid);
+    }
+
+    // Inspo photos on a booking: only yours. The artist sees them through the private link saved on the booking.
+    match /inspo/{uid}/{allPaths=**} {
+      allow read, delete: if isMe(uid);
+      allow create, update: if isMe(uid) && validPhoto();
     }
   }
 }

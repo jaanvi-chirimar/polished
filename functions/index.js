@@ -1,12 +1,16 @@
 /**
  * Runs on Firebase's servers (Blaze plan). Sends notifications, closes requests nobody answered,
- * and sends reminders. Booking itself works without this. Deploy: npx firebase-tools deploy --only functions
+ * sends reminders, and deletes and suspends accounts. Booking itself works without this. Deploy: npx firebase-tools deploy --only functions
  */
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { setGlobalOptions } from 'firebase-functions';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/firestore';
+import { HttpsError, onCall } from 'firebase-functions/https';
 import { onSchedule } from 'firebase-functions/scheduler';
+import { deleteAccount, onReport, onSuspendedChange } from './accounts.js';
 import { expireOld, onApplicationChange, onBookingChange, onMessage, sendReminders } from './jobs.js';
 
 initializeApp();
@@ -24,6 +28,20 @@ export const messageSent = onDocumentCreated('threads/{threadId}/messages/{id}',
 export const applicationChanged = onDocumentWritten('applications/{uid}', ({ data }) =>
   onApplicationChange(db, data.before.data(), data.after.data())
 );
+
+export const reportSent = onDocumentCreated('reports/{id}', ({ data }) => onReport(db, data.data()));
+
+export const suspendedChanged = onDocumentWritten('suspended/{uid}', ({ params, data }) =>
+  onSuspendedChange(db, getAuth(), params.uid, data.before.data(), data.after.data())
+);
+
+/** Called by the app. You can only delete your own account. */
+export const deleteMyAccount = onCall(async ({ auth }) => {
+  if (!auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  // Or they could delete it and sign straight back up.
+  if ((await db.doc(`suspended/${auth.uid}`).get()).exists) throw new HttpsError('permission-denied', 'This account is suspended.');
+  await deleteAccount({ db, auth: getAuth(), bucket: getStorage().bucket() }, auth.uid);
+});
 
 export const everyFifteenMinutes = onSchedule('every 15 minutes', async () => {
   await Promise.all([expireOld(db), sendReminders(db)]);

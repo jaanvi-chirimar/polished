@@ -86,7 +86,7 @@
   <text x="725" y="355" class="t">be an artist</text>
   <rect x="778" y="318" width="94" height="48" rx="10" class="box"/>
   <text x="825" y="338" class="h">admin</text>
-  <text x="825" y="355" class="t">approve artists</text>
+  <text x="825" y="355" class="t">+ reports</text>
 
   <line x1="281" y1="380" x2="281" y2="424" class="line" marker-end="url(#arrow)"/>
   <line x1="725" y1="380" x2="725" y2="424" class="line" marker-end="url(#arrow)"/>
@@ -105,7 +105,7 @@
   <text x="338" y="515" class="t">ui · ProfileEditor</text>
   <rect x="458" y="454" width="203" height="80" rx="10" class="box"/>
   <text x="559" y="480" class="h">lib/</text>
-  <text x="559" y="499" class="t">booking · appointments</text>
+  <text x="559" y="499" class="t">booking · appointments · safety</text>
   <text x="559" y="515" class="t">notifications · time · techs…</text>
   <rect x="679" y="454" width="205" height="80" rx="10" class="box"/>
   <text x="781" y="480" class="h">constants/</text>
@@ -124,16 +124,16 @@
   <rect x="204" y="606" width="330" height="96" rx="10" class="box"/>
   <text x="369" y="634" class="h">Cloud Firestore</text>
   <text x="369" y="654" class="t">users · appointments · busy · details</text>
-  <text x="369" y="670" class="t">settings · reviews · threads · applications</text>
+  <text x="369" y="670" class="t">reviews · threads · blocks · reports …</text>
   <text x="369" y="686" class="t">firestore.rules says who can do what</text>
   <rect x="552" y="606" width="170" height="96" rx="10" class="box"/>
   <text x="637" y="634" class="h">Firebase Storage</text>
-  <text x="637" y="654" class="t">portfolio photos</text>
+  <text x="637" y="654" class="t">portfolio + inspo photos</text>
   <text x="637" y="670" class="t">portfolios/{uid}/…</text>
   <rect x="740" y="606" width="144" height="96" rx="10" class="box"/>
   <text x="812" y="634" class="h">functions/</text>
-  <text x="812" y="654" class="t">notifications,</text>
-  <text x="812" y="670" class="t">reminders, expiry</text>
+  <text x="812" y="654" class="t">notifications, expiry,</text>
+  <text x="812" y="670" class="t">deleting accounts</text>
 
   <!-- 5. Appointment status -->
   <text x="16" y="738" class="section">5 · A BOOKING'S STEPS</text>

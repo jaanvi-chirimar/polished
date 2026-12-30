@@ -1,13 +1,16 @@
+import SafetyMenu, { BlockedNote } from "@/components/SafetyMenu";
 import { BackHeader, ui } from "@/components/ui";
 import { Polished } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
+import { checkWords } from "@/lib/checkWords";
+import { useBlocks } from "@/lib/useBlocks";
 import { getUserName, otherParticipant } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import { addDoc, collection, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 
 type Message = { id: string; text: string; senderId: string; createdAt: Date };
 
@@ -18,6 +21,7 @@ export default function ChatScreen() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [otherName, setOtherName] = useState("Chat");
+  const blocked = useBlocks();
   const listRef = useRef<FlatList>(null);
 
   useEffect(() => {
@@ -40,7 +44,7 @@ export default function ChatScreen() {
 
   const sendMessage = async () => {
     const text = input.trim();
-    if (!text || !user?.uid || !threadId || sending) return;
+    if (!text || !user?.uid || !threadId || sending || !checkWords([text])) return;
     setSending(true);
     setInput("");
     try {
@@ -51,15 +55,19 @@ export default function ChatScreen() {
         { merge: true }
       );
       await addDoc(collection(db, "threads", threadId, "messages"), { text, senderId: user.uid, createdAt: serverTimestamp() });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Send message error:", err);
       setInput(text); // put the text back so it isn't lost
+      // The rules refuse this if either person blocked the other.
+      if (err.code === "permission-denied") Alert.alert("Couldn’t send", `You can’t message ${otherName}.`);
+      else Alert.alert("Couldn’t send", "Please check your connection and try again.");
     } finally {
       setSending(false);
     }
   };
 
   if (!user) return null;
+  const other = otherParticipant(threadId, user.uid);
   const canSend = !!input.trim() && !sending;
 
   return (
@@ -69,7 +77,7 @@ export default function ChatScreen() {
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
       <View style={{ paddingHorizontal: Polished.spacing.lg }}>
-        <BackHeader title={otherName} />
+        <BackHeader title={otherName} right={<SafetyMenu who={other} name={otherName} from="chat" refId={threadId} />} />
       </View>
       <FlatList
         ref={listRef}
@@ -90,6 +98,7 @@ export default function ChatScreen() {
           );
         }}
       />
+      {blocked?.includes(other) ? <View style={styles.blocked}><BlockedNote who={other} name={otherName} /></View> : (
       <View style={styles.inputRow}>
         <TextInput
           style={styles.input}
@@ -105,6 +114,7 @@ export default function ChatScreen() {
           {sending ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="send" size={20} color="#fff" />}
         </TouchableOpacity>
       </View>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -121,6 +131,7 @@ const styles = StyleSheet.create({
   bubbleMe: { alignSelf: "flex-end", backgroundColor: Polished.colors.primary },
   bubbleThem: { alignSelf: "flex-start", backgroundColor: Polished.colors.surface, borderWidth: 1, borderColor: Polished.colors.borderLight },
   time: { ...Polished.typography.caption, fontSize: 10, marginTop: 2 },
+  blocked: { padding: Polished.spacing.lg, backgroundColor: Polished.colors.surface, borderTopWidth: 1, borderTopColor: Polished.colors.borderLight },
   inputRow: {
     flexDirection: "row",
     alignItems: "flex-end",

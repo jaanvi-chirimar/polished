@@ -10,8 +10,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/firebase/config";
 import { byDateAsc, subscribeToAllBusy, subscribeToAppointments } from "@/lib/appointments";
 import { Busy, HOUR, openSlots } from "@/lib/booking";
-import { Tech, toTech } from "@/lib/techs";
+import { priceFrom, Tech, toTech } from "@/lib/techs";
 import { ithacaDay } from "@/lib/time";
+import { useBlocks } from "@/lib/useBlocks";
 import { useNow } from "@/lib/useNow";
 import { formatDateTime } from "@/lib/utils";
 import { Ionicons } from "@expo/vector-icons";
@@ -30,12 +31,16 @@ type TechStatus = {
 const SERVICE_OPTIONS = ["All", ...NAIL_TECH_TOOLS.slice(0, 5), ...NAIL_TECH_DESIGNS.slice(0, 4)];
 const STYLE_OPTIONS = NAIL_TECH_DESIGNS.slice(0, 6);
 
+const isPaused = (tech: Tech) => !!tech.profile.availabilities?.paused;
+
 const goToBookings = () => router.push("/(tabs)/bookings");
 const goToProfile = () => router.push("/(tabs)/profile");
 
 export default function HomeScreen() {
   const { user, userProfile, isTech, isCustomer } = useAuth();
-  const [techs, setTechs] = useState<Tech[]>([]);
+  const [allTechs, setTechs] = useState<Tech[]>([]);
+  const blocked = useBlocks();
+  const techs = useMemo(() => allTechs.filter((t) => !blocked?.includes(t.id)), [allTechs, blocked]);
   const [busy, setBusy] = useState<Busy[]>([]);
   const now = useNow();
   const [loading, setLoading] = useState(true);
@@ -86,7 +91,7 @@ export default function HomeScreen() {
     const today = ithacaDay(now);
     return new Set(
       techs
-        .filter((t) => openSlots(today, t.profile.availabilities?.schedule, busy.filter((b) => b.techId === t.id), now).length > 0)
+        .filter((t) => openSlots(today, t.profile.availabilities, busy.filter((b) => b.techId === t.id), now).length > 0)
         .map((t) => t.id)
     );
   }, [techs, busy, now]);
@@ -98,10 +103,21 @@ export default function HomeScreen() {
       if (service !== "All" && ![...(t.profile.tools ?? []), ...(t.profile.designs ?? [])].includes(service)) return false;
       if (availableToday && !availableIds.has(t.id)) return false;
       return true;
-    });
+    }).sort((a, b) => Number(isPaused(a)) - Number(isPaused(b))); // paused artists go last
   }, [techs, search, location, service, availableToday, availableIds]);
 
   if (!user || !userProfile) return <CenterMessage loading />;
+
+  const pausedCard = isTech && userProfile.nailTechProfile?.availabilities?.paused && (
+    <TouchableOpacity style={[ui.card, ui.row, styles.gapBelow]} onPress={goToProfile} activeOpacity={0.85}>
+      <Ionicons name="pause-circle-outline" size={22} color={Polished.colors.primary} />
+      <View style={{ flex: 1 }}>
+        <Text style={[ui.body, { color: Polished.colors.text }]}>Your bookings are paused</Text>
+        <Text style={ui.muted}>Turn them back on in your profile.</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color={Polished.colors.textMuted} />
+    </TouchableOpacity>
+  );
 
   // Tech-only: dashboard
   if (isTech && !isCustomer) {
@@ -117,6 +133,7 @@ export default function HomeScreen() {
           <ProfileButton />
         </View>
 
+        {pausedCard}
         <View style={styles.statsRow}>
           <StatCard value={status.pendingCount} label={"Pending\nRequests"} icon="time-outline" color={Polished.colors.primary} />
           <StatCard value={status.confirmedCount} label={"Upcoming\nConfirmed"} icon="checkmark-circle-outline" color={Polished.colors.success} />
@@ -141,7 +158,7 @@ export default function HomeScreen() {
     );
   }
 
-  if (isCustomer && loading) return <CenterMessage loading title="Loading nail techs..." />;
+  if (isCustomer && (loading || !blocked)) return <CenterMessage loading title="Loading nail techs..." />;
 
   const hasFilters = !!location || service !== "All" || availableToday;
 
@@ -206,6 +223,7 @@ export default function HomeScreen() {
       )}
 
       <ApplicationCard />
+      {pausedCard}
       {isTech && (status.next || status.pendingCount > 0) && <StatusCard status={status} />}
 
       <FilterRow label="Browse by style">
@@ -295,6 +313,7 @@ function StatusCard({ status }: { status: TechStatus }) {
 
 function TechCard({ tech, availableToday }: { tech: Tech; availableToday: boolean }) {
   const cover = tech.profile.portfolio?.[0];
+  const price = priceFrom(tech.profile);
   return (
     <TouchableOpacity
       style={[ui.card, styles.techCard]}
@@ -316,6 +335,8 @@ function TechCard({ tech, availableToday }: { tech: Tech; availableToday: boolea
             <Text style={[ui.muted, { fontSize: 11 }]} numberOfLines={1}>{tech.location}</Text>
           </View>
         ) : null}
+        {price ? <Text style={ui.caption}>From ${price}</Text> : null}
+        {isPaused(tech) ? <Text style={[styles.badge, styles.badgePaused]}>Not booking now</Text> : null}
         {availableToday && <Text style={styles.badge}>Available today</Text>}
       </View>
     </TouchableOpacity>
@@ -350,4 +371,5 @@ const styles = StyleSheet.create({
     borderRadius: Polished.radius.sm,
     overflow: "hidden",
   },
+  badgePaused: { color: Polished.colors.textSecondary, backgroundColor: Polished.colors.borderLight },
 });

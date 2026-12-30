@@ -1,6 +1,6 @@
 import DayChips from '@/components/DayChips';
 import { BackHeader, Button, CenterMessage, Chip, ui } from '@/components/ui';
-import { APPOINTMENT_TYPES } from '@/constants/nailTechOptions';
+import { APPOINTMENT_TYPES, REMOVAL_ONLY } from '@/constants/nailTechOptions';
 import { Polished } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -8,7 +8,8 @@ import {
   subscribeToBusy, suggestChange, totalPrice,
 } from '@/lib/appointments';
 import { Busy, DURATIONS, endOf, formatDuration, isBlocking, overlaps } from '@/lib/booking';
-import { enabledTiers, usesPricingTiers } from '@/lib/techs';
+import { checkWords } from '@/lib/checkWords';
+import { enabledTiers } from '@/lib/techs';
 import { APPOINTMENT_MINUTES, formatDay, formatTime, fromMinutes, isOutsideIthacaTime, ithacaDay, ithacaHHMM, ithacaTime, mondayOf } from '@/lib/time';
 import { useNow } from '@/lib/useNow';
 import { formatDateTime } from '@/lib/utils';
@@ -64,10 +65,11 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
   const { userProfile } = useAuth();
   const now = useNow();
   const profile = userProfile?.nailTechProfile;
-  const tiers = usesPricingTiers(profile) ? enabledTiers(profile) : [];
+  const tiers = enabledTiers(profile);
+  const services = [...APPOINTMENT_TYPES, ...(profile?.removalAddOn?.enabled || appt.appointmentType === REMOVAL_ONLY ? [REMOVAL_ONLY] : [])];
   const limit = profile?.maxAppointmentsPerWeek ?? 0; // 0 = unlimited
 
-  const [duration, setDuration] = useState(APPOINTMENT_MINUTES);
+  const [duration, setDuration] = useState(profile?.availabilities?.appointmentMinutes ?? APPOINTMENT_MINUTES);
   const [day, setDay] = useState(ithacaDay(appt.dateTime));
   const [time, setTime] = useState(ithacaHHMM(appt.dateTime));
   const [service, setService] = useState(appt.appointmentType ?? '');
@@ -108,6 +110,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
 
   const handleSend = () => {
     if (!address.trim()) return Alert.alert('Add an address', 'They only see it once the booking is confirmed.');
+    if (!checkWords([address, payment, suggesting ? message : ''])) return;
     if (suggesting) {
       if (startsAt <= new Date()) return Alert.alert('Time has passed', 'Please choose a later time.');
       if (price.trim() && !(Number(price) >= 0 && Number(price) <= 1000)) return Alert.alert('Check the price', 'Use a number up to 1000.');
@@ -129,6 +132,9 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
         {appt.otherName} asked for {formatDateTime(appt.dateTime)}.
         {suggesting ? ' Change what you need. It’s held for them for 24 hours.' : ''}
       </Text>
+      {!suggesting && totalPrice(appt) === null && (
+        <Text style={[ui.body, styles.gap]}>There’s no exact price yet. To agree on one first, go back and suggest a change.</Text>
+      )}
 
       {suggesting && (
         <View style={styles.gap}>
@@ -162,7 +168,7 @@ function RespondForm({ appt, suggesting, start }: { appt: Appointment; suggestin
         <>
           <Text style={ui.label}>Service</Text>
           <View style={ui.chipRow}>
-            {APPOINTMENT_TYPES.map((type) => (
+            {services.map((type) => (
               <Chip key={type} label={type} selected={service === type} onPress={() => setService(type)} />
             ))}
           </View>

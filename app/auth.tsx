@@ -36,6 +36,10 @@ async function completeSignIn(
       await saveProfile({ uid: user.uid, email: user.email, roles: [], profileCompleted: false });
     }
   } catch (error: any) {
+    if (error.code === 'auth/user-disabled') {
+      Alert.alert('This account is suspended', 'You can’t use Polished with this account.');
+      return;
+    }
     console.error('Google auth error:', error);
     Alert.alert('Sign in failed', error.message || 'Please try again.');
   }
